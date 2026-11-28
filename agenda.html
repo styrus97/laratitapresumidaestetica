@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2a27">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Agenda Ratita">
+<meta name="robots" content="noindex">
+<title>Agenda · La Ratita</title>
+<link rel="manifest" href="agenda.webmanifest">
+<link rel="icon" href="img-icon-agenda-192.png" type="image/png">
+<link rel="apple-touch-icon" href="img-icon-agenda-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="estilos.css?v=53">
+</head>
+<body>
+<!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
+<div class="app" id="app"></div>
+<nav class="nav" id="nav"></nav>
+<div class="toast" id="toast"></div>
+
+<script src="comun.js?v=53"></script>
+<script>
+let abierta = (() => { try { return sessionStorage.getItem("ratita_agenda_ok") === "1"; } catch(e){ return false; } })();
+let vista = "dia";
+let diaSel = hoyClave();
+let nueva = null;   // {servicio, fecha, hora, nombre, tel, notas}
+
+function ir(v){ vista = v; if (v === "nueva" && !nueva) nueva = {servicio: SERVICIOS[0].id, fecha: hoyClave()}; render(); scrollTo(0,0); }
+
+function cabecera(){
+  return `<header class="cab-agenda">
+    <div class="logo"><img src="img-raton.png" alt=""></div>
+    <div><small>LA RATITA PRESUMIDA</small><h2>Agenda</h2></div>
+    <button class="btn-sm" onclick="salir()">Salir</button>
+  </header>`;
+}
+
+/* ---------- Acceso con contraseña ----------
+   Solo se guarda la "huella" (SHA-256) de la contraseña, nunca la contraseña en sí.
+   Para cambiarla hay que generar la huella nueva y pegarla aquí. */
+const HUELLA_AGENDA = "1be17e108226a19844800240f7a63e56ad9254a620fea3e1019ecf2c0edf467e";
+async function huella(txt){
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("ratita:" + txt));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+// "Recordar en este móvil": se guarda la huella en el móvil de Rocío para no escribirla cada vez
+if (!abierta){ try { if (localStorage.getItem("ratita_agenda_recordar") === HUELLA_AGENDA) abierta = true; } catch(e){} }
+function vPin(){
+  return `<div class="vacio" style="padding-top:calc(60px + env(safe-area-inset-top))">
+    <div class="raton">${RATON(96)}</div>
+    <h2 style="font-size:30px;color:var(--ciruela)">Agenda del salón</h2>
+    <p>Introduce la contraseña para entrar.</p>
+    <form id="f-pin" style="max-width:280px;margin:0 auto">
+      <input id="pin" type="password" autocomplete="current-password" aria-label="Contraseña" placeholder="Contraseña" style="width:100%;margin-bottom:10px">
+      <label class="chk" style="justify-content:center;margin-bottom:12px"><input type="checkbox" id="pin-rec" checked> Recordar en este móvil</label>
+      <button class="btn" type="submit">Entrar</button>
+    </form>
+  </div>`;
+}
+function activarPin(){
+  const f = $("#f-pin"), inp = $("#pin");
+  if (!f) return;
+  inp.focus();
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (await huella(inp.value) === HUELLA_AGENDA){
+      abierta = true;
+      try { sessionStorage.setItem("ratita_agenda_ok","1"); if ($("#pin-rec").checked) localStorage.setItem("ratita_agenda_recordar", HUELLA_AGENDA); } catch(e){}
+      render();
+    } else { toast("Contraseña incorrecta"); inp.value = ""; inp.focus(); }
+  });
+}
+function salir(){ abierta = false; try{ sessionStorage.removeItem("ratita_agenda_ok"); localStorage.removeItem("ratita_agenda_recordar"); }catch(e){} render(); }
+
+/* ---------- Acciones sobre una cita ---------- */
+function accionesSalon(c){
+  const wa = `https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(`¡Hola ${c.nombre}! Te recuerdo tu cita en ${SALON.nombre}: ${nombreCita(c)}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`)}`;
+  let b = "";
+  if (c.estado === "pago" && !esPasada(c)) b += `<button class="btn-sm ok" onclick="pagoRecibido('${c.id}')">Pago recibido</button>
+      <button class="btn-sm gris" onclick="rechazar('${c.id}')">Rechazar</button>`;
+  if (c.estado === "confirmada") b += `<button class="btn-sm ok" onclick="marcar('${c.id}')">Completada</button>
+      <button class="btn-sm gris" onclick="cancelarCita('${c.id}')">Cancelar</button>`;
+  // Primera sesión completada: botón para pedir la reseña en Google (una sola vez por clienta)
+  if (esPrimeraSesion(c) && !c.resenaPedida) b += `<button class="btn-sm resena" onclick="pedirResena('${c.id}')">⭐ Pedir reseña</button>`;
+  b += `<a class="btn-sm wa" target="_blank" href="${wa}">WhatsApp</a>
+        <a class="btn-sm gris" href="tel:${esc(c.tel.replace(/[^\d+]/g,""))}">Llamar</a>`;
+  return b;
+}
+// Promociones: la cita solo ocupa la hora cuando se confirma el pago
+function pagoRecibido(id){
+  citas = store.get("citas", []);
+  const c = citas.find(x => x.id === id);
+  const libre = horasDisponibles(c.fecha, durCita(c), -9999, c.id, compartirCita(c)).find(h => h.hora === c.hora)?.libre;
+  if (!libre) return confirmar("Esa hora ya está ocupada",
+    `Otra cita ocupa las ${c.hora} del ${fechaLarga(c.fecha)}. Escribe a ${esc(c.nombre)} para proponerle otra hora o devolverle el Bizum.`,
+    "Rechazar solicitud", () => { c.estado = "cancelada"; guardarCitas(); render(); toast("Solicitud rechazada"); });
+  confirmar("¿Has recibido el Bizum?", `${dinero(precioCita(c))} de ${esc(c.nombre)} · concepto "${esc(conceptoBizum(c))}"`, "Sí, confirmar cita", () => {
+    c.estado = "confirmada"; c.pagada = true; bonoDePromo(c); guardarCitas(); render(); toast("Cita confirmada y pagada");
+    const txt = `¡Hola ${c.nombre}! He recibido tu Bizum 💚 Tu cita en ${SALON.nombre} está confirmada: ${s.nom}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`;
+    window.open(`https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(txt)}`, "_blank");
+  });
+}
+function rechazar(id){
+  const c = citas.find(x => x.id === id);
+  confirmar("¿Rechazar esta solicitud?", `${esc(c.nombre)} · ${fechaLarga(c.fecha)} a las ${c.hora}. Si ya te había pagado, recuerda devolverle el Bizum.`, "Sí, rechazar", () => {
+    c.estado = "cancelada"; guardarCitas(); render(); toast("Solicitud rechazada");
+  });
+}
+function marcar(id){
+  const c = citas.find(x => x.id === id); c.estado = "completada";
+  if (clubActivo(c.tel)) c.dobles = true;   // ventaja del Club (con la cuota al día): puntos dobles
+  guardarCitas(); render();
+  if (c.bono && bonos.some(b => b.id === c.bono)){ const b = infoBono(c.bono); toast(`Sesión descontada · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`} de ${b.total}`); }
+  else if (esPrimeraSesion(c)) toast(`¡Primera visita de ${c.nombre.split(" ")[0]}! Puedes pedirle una reseña ⭐`);
+  else toast("Cita marcada como completada");
+}
+function pedirResena(id){
+  const c = citas.find(x => x.id === id);
+  window.open(`https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(textoResena(c.nombre))}`, "_blank");
+  c.resenaPedida = true; guardarCitas(); render();
+}
+
+/* ---------- Día ---------- */
+function vDia(){
+  const dias = [];
+  for (let i = -7; i < Math.max(SALON.diasAdelante, CLUB.diasAdelante); i++){ const d = new Date(); d.setDate(d.getDate()+i); dias.push(d); }
+  const delDia = citas.filter(c => c.fecha === diaSel).sort(porFecha);
+  const activas = delDia.filter(c => c.estado !== "cancelada" && c.estado !== "pago");
+  const ingreso = activas.reduce((t,c) => t + (precioCita(c) || 0), 0);
+  const libres = horasDisponibles(diaSel, SALON.intervalo, -9999).filter(h => h.libre).length * SALON.intervalo;
+  const cerrado = !SALON.horario[deClave(diaSel).getDay()];
+  return `${cabecera()}
+    <div class="dias" id="tira" style="padding:14px 20px 12px;margin:0">${dias.map(d => { const k = claveFecha(d);
+      const n = citas.filter(c => c.fecha===k && c.estado!=="cancelada" && c.estado!=="pago").length;
+      return `<button class="dia ${k===diaSel?"on":""}" data-k="${k}" onclick="diaSel='${k}';render()">
+        <div class="ds">${k===hoyClave() ? "hoy" : diaCorto(d)}</div><div class="dn">${d.getDate()}</div>
+        <div class="dm">${n ? n+" cita"+(n>1?"s":"") : mesCorto(d)}</div></button>`; }).join("")}</div>
+    <div class="sec" style="padding-top:4px">
+      <h3 class="cap">${fechaLarga(diaSel)}</h3>
+      ${socias.filter(s => !s.baja && s.cumple === diaSel.slice(5)).map(s => `<div class="card cumple-card" style="text-align:left;display:flex;align-items:center;gap:12px">
+        <span class="tarta">🎂</span><div style="flex:1"><b>Cumpleaños de ${esc(s.nombre)}</b>
+        <div class="muted" style="font-size:12.5px">Tiene un ${CLUB.dtoCumple} % en una sesión hasta ${CLUB.diasCumple} días después${clubActivo(s.tel) ? "" : " (si paga la cuota del mes)"}</div></div>
+        <a class="btn-sm wa" target="_blank" href="${waCli(s.tel, `¡Feliz cumpleaños, ${s.nombre.split(" ")[0]}! 🎂💚 Como eres del ${CLUB.nombre}, te regalo un ${CLUB.dtoCumple} % de descuento en la sesión que quieras durante esta semana. ¡Un abrazo! ${SALON.esteticista} 🐭`)}">Felicitar</a></div>`).join("")}
+      ${cerrado && !delDia.length ? `<div class="card muted" style="text-align:center">El salón está cerrado este día.</div>` : `
+      ${cerrado ? `<div class="card muted" style="text-align:center;padding:10px">🌙 Día cerrado: solo citas fuera de horario.</div>` : ""}
+      <div class="stats">
+        <div class="stat"><b>${activas.length}</b><span>Citas</span></div>
+        <div class="stat"><b>${dinero(ingreso)}</b><span>Estimado*</span></div>
+        <div class="stat"><b>${Math.floor(libres/60)}h${libres%60 ? pad(libres%60) : ""}</b><span>Libre</span></div>
+      </div>
+      ${delDia.length ? delDia.map(c => tarjetaCita(c, accionesSalon(c), true)).join("") : `<div class="card muted" style="text-align:center">Sin citas este día.</div>`}
+      <p class="muted" style="font-size:12px">* Solo suma los servicios con precio fijo.</p>`}
+      <button class="btn sec2" style="margin-top:6px" onclick="nueva={servicio:SERVICIOS[0].id,fecha:diaSel};ir('nueva')">+ Añadir cita este día</button>
+    </div>`;
+}
+
+/* ---------- Próximas ---------- */
+function vProximas(){
+  const prox = citas.filter(c => c.estado === "confirmada" && !esPasada(c)).sort(porFecha);
+  const pend = citas.filter(c => c.estado === "pago" && !esPasada(c)).sort(porFecha);
+  const activos = bonos.filter(bonoActivo).sort((a,b) => a.nombre.localeCompare(b.nombre));
+  let html = "", ultima = "";
+  prox.forEach(c => {
+    if (c.fecha !== ultima){ html += `<div class="grupo-fecha">${fechaLarga(c.fecha)}</div>`; ultima = c.fecha; }
+    html += tarjetaCita(c, accionesSalon(c), true);
+  });
+  return `${cabecera()}
+    ${pend.length ? `<div class="sec"><h3>Promos pendientes de pago (${pend.length})</h3>
+      <p class="muted" style="margin-top:-4px">No ocupan la hora hasta que confirmes que te ha llegado el Bizum.</p>
+      ${pend.map(c => tarjetaCita(c, accionesSalon(c), true)).join("")}</div>` : ""}
+    <div class="sec">
+    <h3>Próximas citas (${prox.length})</h3>
+    ${html || `<div class="vacio"><div class="raton">${RATON(80)}</div><p>No hay citas próximas.</p></div>`}</div>
+    <div class="sec"><h3>Bonos activos (${activos.length})</h3>
+      ${activos.map(b => tarjetaBonoSalon(b)).join("")}
+      <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button></div>`;
+}
+
+/* ---------- Bonos ---------- */
+let formBono = null;   // datos del formulario de crear/editar bono
+function tarjetaBonoSalon(bono){
+  const b = infoBono(bono.id);
+  const servs = serviciosBono(bono).map(id => serv(id).nom);
+  return `<div class="card">
+    <div style="display:flex;justify-content:space-between;gap:12px">
+      <div><b>${esc(bono.titulo)}</b>${bono.cobrado ? "" : ' <span class="estado pend">Sin cobrar</span>'}
+        <div class="muted">👤 ${esc(bono.nombre)} · ${esc(bono.tel)}</div></div>
+      <div style="text-align:right"><div class="bono-num" style="font-size:32px">${b.quedan}</div><div class="muted" style="font-size:12px">de ${b.total}</div></div>
+    </div>
+    ${bono.descripcion ? `<p style="margin:8px 0 4px;font-size:14px;white-space:pre-line">${esc(bono.descripcion)}</p>` : ""}
+    <div class="muted" style="font-size:13px">Incluye: ${esc(servs.join(", "))}${bono.precio != null ? ` · ${dinero(bono.precio)}` : ""}${bono.caduca ? ` · caduca el ${fechaLarga(bono.caduca).replace(/^\S+\s/,"")}` : ""}</div>
+    ${puntosBono(b)}
+    <div class="acciones">
+      ${b.porReservar > 0 ? `<button class="btn-sm" onclick="reservarSesionSalon('${bono.id}')">+ Reservar sesión</button>` : `<span class="muted" style="font-size:13px">Todas las sesiones reservadas.</span>`}
+      ${bono.cobrado ? "" : `<button class="btn-sm ok" onclick="cobrarBono('${bono.id}')">Cobrado</button>`}
+      <button class="btn-sm gris" onclick="abrirFormBono('${bono.id}')">Editar</button>
+    </div>
+  </div>`;
+}
+function reservarSesionSalon(id){
+  const b = bonos.find(x => x.id === id);
+  nueva = {servicio:serviciosBono(b)[0], fecha:hoyClave(), nombre:b.nombre, tel:b.tel, email:b.email, bono:id}; ir("nueva");
+}
+function cobrarBono(id){ const b = bonos.find(x => x.id === id); b.cobrado = true; guardarBonos(); render(); toast("Bono marcado como cobrado"); }
+// Abrir el formulario: nuevo (opcionalmente para una clienta) o editar uno existente
+function abrirFormBono(id, cli){
+  const b = id && bonos.find(x => x.id === id);
+  formBono = b ? {...b, servicios:[...b.servicios], otro: b.otro ? {...b.otro} : null}
+               : {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:"", descripcion:"", servicios:[], otro:null, sesiones:5, precio:null, caduca:"", cobrado:true};
+  ir("bono");
+}
+function vBono(){
+  const f = formBono, editando = !!f.id;
+  const cats = [...new Set(SERVICIOS.map(s => s.cat))];
+  return `${cabecera()}<div class="sec">
+    <h3>${editando ? "Editar bono" : "Crear bono"}</h3>
+    <p class="muted" style="margin-top:-4px">La clienta verá el título, la descripción y los servicios incluidos, y podrá reservar sus sesiones desde la app.</p>
+    <div class="campo"><label for="b-nom">Clienta</label><input id="b-nom" autocomplete="off" placeholder="Nombre" value="${esc(f.nombre)}" list="lista-cli" onchange="leerBono();render()"></div>
+    <datalist id="lista-cli">${clientas().map(x => `<option value="${esc(x.nombre)}">${esc(x.tel)}</option>`).join("")}</datalist>
+    <div class="campo"><label for="b-tel">Teléfono</label><input id="b-tel" type="tel" inputmode="tel" autocomplete="off" value="${esc(f.tel)}"></div>
+    <div class="campo"><label for="b-email">Email (opcional)</label><input id="b-email" type="email" autocapitalize="off" autocomplete="off" value="${esc(f.email||"")}"></div>
+    <div class="campo"><label for="b-tit">Nombre del bono</label><input id="b-tit" placeholder="Ej. Bono 6 sesiones presoterapia" value="${esc(f.titulo)}"></div>
+    <div class="campo"><label for="b-desc">¿Qué incluye? (descripción para la clienta)</label>
+      <textarea id="b-desc" placeholder="Ej. 6 sesiones de 45 min. Una por semana. Incluye valoración inicial.">${esc(f.descripcion)}</textarea></div>
+    <div class="campo"><label>Servicios que puede reservar con el bono</label>
+      ${cats.map(cat => `<div class="muted" style="font-size:12px;margin:8px 0 4px;text-transform:uppercase;letter-spacing:.05em">${esc(cat)}</div>
+        ${SERVICIOS.filter(s => s.cat === cat).map(s => `<label class="chk"><input type="checkbox" value="${s.id}" ${f.servicios.includes(s.id) ? "checked" : ""} onchange="leerBono();render()"> ${esc(s.nom)} <span class="muted">(${durTxt(s.dur)})</span></label>`).join("")}`).join("")}
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="b-otro" ${f.otro ? "checked" : ""} onchange="leerBono();formBono.otro=this.checked?{nom:'',dur:60}:null;render()"> <b>Otro tratamiento</b> (no está en la lista)</label>
+      ${f.otro ? `<div style="display:flex;gap:8px;margin-top:6px">
+        <input id="b-otro-nom" placeholder="Nombre del tratamiento" value="${esc(f.otro.nom)}" style="flex:1">
+        <select id="b-otro-dur" style="width:110px">${[15,30,45,60,75,90,120].map(m => `<option value="${m}" ${f.otro.dur===m?"selected":""}>${durTxt(m)}</option>`).join("")}</select></div>` : ""}
+    </div>
+    <div style="display:flex;gap:10px">
+      <div class="campo" style="flex:1"><label for="b-ses">Nº de sesiones</label><input id="b-ses" type="number" inputmode="numeric" min="1" max="99" value="${f.sesiones}" onchange="leerBono();render()"></div>
+      <div class="campo" style="flex:1"><label for="b-pre">Precio total (€)</label><input id="b-pre" type="number" inputmode="decimal" min="0" step="0.5" value="${f.precio ?? ""}"></div>
+    </div>
+    ${(() => { // Precio sugerido con el descuento por volumen (si el bono es de un solo servicio con precio fijo)
+      const s = f.servicios.length === 1 && !f.otro && serv(f.servicios[0]);
+      if (!admiteBono(s) || f.sesiones < 1) return "";
+      const p = precioVolumen(s, f.sesiones);
+      return `<div class="card" style="padding:12px 14px;margin-top:-6px;display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <div style="font-size:13.5px">Precio sugerido: <b>${dinero(p.con)}</b><div class="muted" style="font-size:12px">${f.sesiones} × ${dinero(s.precio)}${p.dto ? ` − ${p.dto} % (ahorra ${dinero(p.ahorro)})` : " · sin descuento por menos de " + BONOS_VOLUMEN[0].sesiones + " sesiones"}</div></div>
+        <button class="btn-sm" onclick="leerBono();formBono.precio=${p.con};render()">Usar</button></div>`; })()}
+    <div class="campo"><label for="b-cad">Caduca el (opcional)</label><input id="b-cad" type="date" min="${hoyClave()}" value="${f.caduca||""}"></div>
+    <label class="chk" style="margin-bottom:14px"><input type="checkbox" id="b-cob" ${f.cobrado ? "checked" : ""}> Ya está cobrado</label>
+    <div id="b-err" class="error" style="margin-bottom:10px"></div>
+    <button class="btn" onclick="guardarBono()">${editando ? "Guardar cambios" : "Crear bono"}</button>
+    ${editando ? `<button class="btn sec2" style="margin-top:10px" onclick="anularBono('${f.id}')">Anular bono</button>` : ""}
+  </div>`;
+}
+function leerBono(){
+  if (!$("#b-nom")) return;
+  const f = formBono;
+  f.nombre = $("#b-nom").value.trim(); f.tel = $("#b-tel").value.trim(); f.email = $("#b-email").value.trim().toLowerCase();
+  f.titulo = $("#b-tit").value.trim(); f.descripcion = $("#b-desc").value.trim();
+  f.servicios = [...document.querySelectorAll('.chk input[type=checkbox][value]')].filter(i => i.checked).map(i => i.value);
+  if (f.otro && $("#b-otro-nom")) f.otro = {nom:$("#b-otro-nom").value.trim(), dur:+$("#b-otro-dur").value};
+  f.sesiones = parseInt($("#b-ses").value, 10) || 0;
+  f.precio = $("#b-pre").value === "" ? null : parseFloat($("#b-pre").value);
+  f.caduca = $("#b-cad").value || null; f.cobrado = $("#b-cob").checked;
+  // Si elige una clienta conocida, rellenar su teléfono y email
+  const cli = clientas().find(x => x.nombre === f.nombre);
+  if (cli && !f.tel){ f.tel = cli.tel; f.email = f.email || cli.email || ""; }
+}
+function guardarBono(){
+  leerBono();
+  const f = formBono, err = t => { $("#b-err").textContent = t; };
+  if (f.nombre.length < 2) return err("Escribe el nombre de la clienta.");
+  if (f.tel.replace(/\D/g,"").length < 9) return err("Escribe un teléfono válido.");
+  if (f.titulo.length < 3) return err("Ponle un nombre al bono.");
+  if (!f.servicios.length && !f.otro) return err("Elige al menos un servicio que incluya el bono.");
+  if (f.otro && f.otro.nom.length < 2) return err("Escribe el nombre del otro tratamiento.");
+  if (f.sesiones < 1) return err("Indica cuántas sesiones tiene.");
+  if (f.id){
+    const b = bonos.find(x => x.id === f.id), usadas = infoBono(f.id).usadas;
+    if (f.sesiones < usadas) return err(`Ya ha gastado ${usadas} sesiones: el bono no puede tener menos.`);
+    Object.assign(b, f); toast("Bono actualizado");
+  } else {
+    bonos.push({...f, id:uid(), creado:hoyClave(), origen:"salon"}); toast("Bono creado");
+  }
+  guardarBonos(); formBono = null; ir("proximas");
+}
+function anularBono(id){
+  const b = bonos.find(x => x.id === id);
+  confirmar("¿Anular este bono?", `${esc(b.titulo)} de ${esc(b.nombre)}. Dejará de aparecerle en la app. Las citas ya reservadas no se borran.`, "Sí, anular", () => {
+    b.anulado = hoyClave(); guardarBonos(); formBono = null; ir("proximas"); toast("Bono anulado");
+  });
+}
+
+/* ---------- Clientas: panel, puntos, club y las que se escapan ---------- */
+let cliAbierta = null;   // teléfono (9 cifras) de la ficha desplegada
+const k9 = t => String(t).replace(/\D/g,"").slice(-9);
+function waCli(tel, txt){ return `https://wa.me/${telWhats(tel)}?text=${encodeURIComponent(txt)}`; }
+/* Publicaciones de resultados: revisar antes de que las vean las demás clientas */
+let verPublicadas = false;
+function aprobarPub(id){
+  const p = publicaciones.find(x => x.id === id);
+  p.estado = "aprobada"; p.fecha = hoyClave();   // publicar no da puntos (para que nadie publique solo por ganarlos)
+  guardarPubs(); render(); toast("Publicada");
+}
+function rechazarPub(id){
+  confirmar("¿No publicar esto?", "La clienta lo verá como «No publicada» y podrá borrarlo.", "No publicar", () => {
+    publicaciones.find(x => x.id === id).estado = "rechazada"; guardarPubs(); render(); toast("No se publicará");
+  });
+}
+function quitarPub(id){
+  confirmar("¿Retirar esta publicación?", "Dejará de verse en la app.", "Retirar", () => {
+    publicaciones.find(x => x.id === id).estado = "rechazada"; guardarPubs(); render(); toast("Publicación retirada");
+  });
+}
+function responderPub(id){
+  const p = publicaciones.find(x => x.id === id);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>Responder a ${esc(nombreCorto(p.nombre))}</h3>
+    <textarea id="resp-txt" maxlength="300" style="width:100%;min-height:90px;margin:8px 0 12px;padding:10px;border-radius:12px;border:1.5px solid #dbe8e3;font:inherit">${esc(p.respuesta?.texto || `¡Gracias, ${p.nombre.split(" ")[0]}! 💚 `)}</textarea>
+    <div class="bts"><button class="btn sec2" data-x>Volver</button><button class="btn" data-ok>Guardar</button></div></div>`;
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) bg.remove();
+    if (e.target.hasAttribute("data-ok")){ const t = bg.querySelector("#resp-txt").value.trim();
+      p.respuesta = t ? {texto:t, fecha:hoyClave()} : null; bg.remove(); guardarPubs(); render(); toast("Respuesta guardada"); }
+  });
+  document.body.appendChild(bg); bg.querySelector("#resp-txt").focus();
+}
+/* ---------- Enviar la app a una clienta (con un 10 % de regalo en su próxima sesión) ---------- */
+const enlaceApp = () => new URL("./", location.href).href + "?regalo=app";
+const textoApp = nombre => `¡Hola${nombre ? " " + nombre.split(" ")[0] : ""}! 💚 Soy ${SALON.esteticista}, de ${SALON.nombre}. Ya tengo mi app: desde ella puedes pedir cita cuando quieras, sumar puntos y ver mis promociones. ` +
+  `Si la abres desde este enlace tienes un ${FIDELIDAD.descuentoApp} % de descuento en tu próxima sesión 🎁\n${enlaceApp()}\n\nPara tenerla como una app más: ábrela en Safari (iPhone) o Chrome (Android) y elige "Añadir a pantalla de inicio" 🐭🌿`;
+function cajaEnviarApp(){
+  return `<div class="sec" style="padding-bottom:0"><div class="card enviar-app">
+    <b>📲 Envía la app a una clienta</b>
+    <p class="muted" style="margin:4px 0 10px;font-size:13px">Le llega por WhatsApp con un <b>${FIDELIDAD.descuentoApp} % de descuento</b> en su próxima sesión (una vez por clienta). Deja el teléfono vacío para elegir el contacto en WhatsApp.</p>
+    <div style="display:flex;gap:8px">
+      <input id="app-tel" type="tel" inputmode="tel" placeholder="Teléfono (opcional)" style="flex:1;min-width:0">
+      <button class="btn-sm wa" onclick="enviarApp()">Enviar</button></div>
+    <button class="btn-sm gris" style="margin-top:8px" onclick="copiarApp()">Copiar enlace</button>
+  </div></div>`;
+}
+function enviarApp(tel, nombre){
+  tel = tel ?? ($("#app-tel")?.value || "").trim();
+  const txt = encodeURIComponent(textoApp(nombre));
+  window.open(tel ? `https://wa.me/${telWhats(tel)}?text=${txt}` : `https://wa.me/?text=${txt}`, "_blank");
+}
+function copiarApp(){
+  const t = enlaceApp(), ok = () => toast("¡Enlace copiado!");
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(ok).catch(() => prompt("Copia el enlace:", t));
+  else prompt("Copia el enlace:", t);
+}
+function vClientas(){
+  const todas = clientas().sort((a,b) => (b.ultima||"").localeCompare(a.ultima||""));
+  const mes = mesActual();
+  const delMes = citas.filter(c => c.estado === "completada" && c.fecha.startsWith(mes));
+  const activas = todas.filter(x => x.diasSin !== null && x.diasSin <= 60 || x.proxima).length;
+  const club = socias.filter(s => !s.baja);
+  const sinCuota = club.filter(s => !s.pagos.includes(mes));
+  const escapan = seEscapan();
+  const pendPubs = publicaciones.filter(p => p.estado === "pendiente").sort((a,b) => a.creada - b.creada);
+  const publicadas = publicaciones.filter(p => p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
+  return `${cabecera()}
+  ${cajaEnviarApp()}
+  ${pendPubs.length ? `<div class="sec"><h3>Publicaciones por revisar (${pendPubs.length})</h3>
+    <p class="muted" style="margin-top:-4px">Las clientas no las ven hasta que las apruebes.</p>
+    ${pendPubs.map(p => tarjetaPub(p, null, `<button class="btn-sm ok" onclick="aprobarPub('${p.id}')">Publicar</button>
+      <button class="btn-sm" onclick="responderPub('${p.id}')">${p.respuesta ? "Editar respuesta" : "Responder"}</button>
+      <button class="btn-sm gris" onclick="rechazarPub('${p.id}')">Rechazar</button>`)).join("")}</div>` : ""}
+  <div class="sec" style="${pendPubs.length ? "" : "padding-bottom:0"}">
+    <button class="btn sec2" onclick="verPublicadas=!verPublicadas;render()">${verPublicadas ? "Ocultar" : "Ver"} publicaciones de clientas (${publicadas.length})</button>
+    ${verPublicadas ? (publicadas.length ? `<div style="margin-top:12px">${publicadas.map(p => tarjetaPub(p, null, `<button class="btn-sm" onclick="responderPub('${p.id}')">${p.respuesta ? "Editar respuesta" : "Responder"}</button>
+      <button class="btn-sm gris" onclick="quitarPub('${p.id}')">Retirar</button>`)).join("")}</div>` : `<p class="muted">Aún no hay publicaciones.</p>`) : ""}
+  </div>
+  <div class="sec">
+    <h3>Resumen de ${deClave(hoyClave()).toLocaleDateString("es-ES",{month:"long"})}</h3>
+    <div class="stats dos">
+      <div class="stat"><b>${delMes.length}</b><span>Visitas este mes</span></div>
+      <div class="stat"><b>${dinero(delMes.reduce((t,c) => t + (precioCita(c)||0), 0)
+        + bonos.filter(b => b.origen === "salon" && b.cobrado && !b.anulado && (b.creado||"").startsWith(mes)).reduce((t,b) => t + (b.precio||0), 0))}</b><span>Facturado*</span></div>
+      <div class="stat"><b>${activas} / ${todas.length}</b><span>Clientas activas</span></div>
+      <div class="stat"><b>${club.length}</b><span>Socias · ${dinero(club.length * CLUB.precio)}/mes</span></div>
+    </div>
+    <p class="muted" style="font-size:12px;margin-top:-6px">* Citas completadas con precio fijo y bonos cobrados este mes. Activas: han venido en los últimos 60 días o tienen cita.</p>
+  </div>
+
+  ${escapan.length ? `<div class="sec"><h3>Se te están escapando (${escapan.length})</h3>
+    <p class="muted" style="margin-top:-4px">Llevan más de ${FIDELIDAD.diasInactiva} días sin venir y no tienen cita.</p>
+    ${escapan.map(x => `<div class="card aviso-escapa"><div class="cli-cab"><div><b>${esc(x.nombre)}</b><div class="muted">Última visita hace ${x.diasSin} días · ${x.visitas} visita${x.visitas>1?"s":""}</div></div></div>
+      <div class="acciones" style="margin-top:10px">
+        <a class="btn-sm wa" target="_blank" href="${waCli(x.tel, `¡Hola ${x.nombre.split(" ")[0]}! 💚 Hace tiempo que no te veo por ${SALON.nombre} y te echo de menos. ¿Te apetece que te reserve una cita? Tienes ${x.puntos} puntos esperándote 🐭🌿`)}">Escribirle</a>
+        <a class="btn-sm gris" href="tel:${esc(x.tel.replace(/[^\d+]/g,""))}">Llamar</a></div></div>`).join("")}</div>` : ""}
+
+  ${sinCuota.length ? `<div class="sec"><h3>Cuotas del Club pendientes (${sinCuota.length})</h3>
+    ${sinCuota.map(s => `<div class="card cli-cab" style="align-items:center"><div><b>${esc(s.nombre)}</b><div class="muted">${dinero(CLUB.precio)} · ${esc(s.tel)}</div></div>
+      <button class="btn-sm ok" onclick="cobrarCuota('${k9(s.tel)}')">Cobrado</button></div>`).join("")}</div>` : ""}
+
+  <div class="sec"><h3>Todas las clientas (${todas.length})</h3>
+    <div class="campo"><input id="buscaCli" placeholder="Buscar por nombre o teléfono" oninput="filtrarCli(this.value)"></div>
+    ${todas.length ? todas.map(fichaCli).join("") : `<div class="card muted" style="text-align:center">Aún no hay clientas. Aparecerán aquí al reservar.</div>`}
+  </div>`;
+}
+function fichaCli(x){
+  const k = k9(x.tel), abierta = cliAbierta === k, so = socia(x.tel);
+  return `<div class="card cli" data-busca="${esc((x.nombre + " " + x.tel + " " + (x.email||"")).toLowerCase())}">
+    <div class="cli-cab" onclick="cliAbierta=${abierta ? "null" : `'${k}'`};render()" style="cursor:pointer">
+      <div><b>${esc(x.nombre)}</b>${x.socia ? (clubActivo(x.tel) ? ' <span class="estado prox">Club</span>' : ' <span class="estado pend">Club en pausa</span>') : ""}${so && so.cumple ? ` <span class="muted" style="font-size:12px">🎂 ${+so.cumple.slice(3)}/${+so.cumple.slice(0,2)}</span>` : ""}
+        <div class="muted">${x.visitas} visita${x.visitas===1?"":"s"} · ${!x.ultima ? "aún no ha venido" : x.diasSin === 0 ? "última hoy" : `última hace ${x.diasSin} día${x.diasSin===1?"":"s"}`}</div>
+        ${x.proxima ? `<div class="muted">Próxima: ${fechaLarga(x.proxima.fecha)} ${x.proxima.hora}</div>` : ""}</div>
+      <div style="text-align:right"><b style="color:var(--rosa-osc);font-size:18px">${x.puntos}</b><div class="muted" style="font-size:11px">puntos</div></div>
+    </div>
+    ${abierta ? `<div style="margin-top:12px;border-top:1px solid #eef3f1;padding-top:12px">
+      <div class="muted" style="margin-bottom:8px">📞 ${esc(x.tel)}${x.email ? ` · ✉️ ${esc(x.email)}` : " · sin email"} · Ha gastado ${dinero(x.gastado)}${amigasDe(x.tel).length ? ` · Ha traído ${amigasDe(x.tel).length} amiga${amigasDe(x.tel).length>1?"s":""}` : ""}</div>
+      <div class="acciones">
+        <button class="btn-sm" onclick="sumarResena('${k}')">+${FIDELIDAD.resena} reseña Google</button>
+        <button class="btn-sm" onclick="canjear('${k}')">Canjear premio</button>
+        <button class="btn-sm" onclick="abrirFormBono(null, cliDe('${k}'))">Crear bono</button>
+        ${so ? `${so.pagos.includes(mesActual()) ? "" : `<button class="btn-sm ok" onclick="cobrarCuota('${k}')">Cuota cobrada</button>`}
+                <button class="btn-sm" onclick="editarCumple('${k}')">🎂 Cumpleaños</button>
+                <button class="btn-sm gris" onclick="bajaClub('${k}')">Baja del Club</button>`
+             : `<button class="btn-sm" onclick="altaClub('${k}')">Alta en el Club</button>`}
+        <a class="btn-sm wa" target="_blank" href="${waCli(x.tel, `¡Hola ${x.nombre.split(" ")[0]}! `)}">WhatsApp</a>
+        <button class="btn-sm wa" onclick="enviarApp(cliDe('${k}').tel, cliDe('${k}').nombre)">📲 Enviar app (−${FIDELIDAD.descuentoApp} %)</button>
+      </div></div>` : ""}
+  </div>`;
+}
+function filtrarCli(q){
+  q = q.toLowerCase().trim();
+  document.querySelectorAll(".cli").forEach(el => el.style.display = !q || el.dataset.busca.includes(q) ? "" : "none");
+}
+const cliDe = k => clientas().find(x => k9(x.tel) === k);
+function sumarResena(k){
+  const x = cliDe(k);
+  if (movimientos.some(m => mismoTel(m.tel, x.tel) && m.tipo === "resena"))
+    return toast("Ya se le sumaron los puntos de la reseña");
+  confirmar("¿Ha dejado reseña en Google?", `Se le suman ${FIDELIDAD.resena} puntos a ${esc(x.nombre)}.`, "Sí, sumar", () => {
+    movimientos.push({id:uid(), tel:x.tel, tipo:"resena", puntos:FIDELIDAD.resena, nota:"Reseña en Google", fecha:hoyClave()});
+    guardarMov(); render(); toast(`+${FIDELIDAD.resena} puntos para ${x.nombre.split(" ")[0]}`);
+  });
+}
+function canjear(k){
+  const x = cliDe(k), posibles = PREMIOS.filter(p => p.puntos <= x.puntos);
+  if (!posibles.length) return toast(`Tiene ${x.puntos} puntos: aún no llega a ningún premio`);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>Canjear premio</h3><p class="muted">${esc(x.nombre)} tiene ${x.puntos} puntos.</p>
+    ${posibles.map(p => `<button class="btn sec2" style="margin-bottom:8px" data-p="${p.id}">${esc(p.nom)} · ${p.puntos} pts</button>`).join("")}
+    <button class="btn sec2" data-x>Volver</button></div>`;
+  bg.addEventListener("click", e => {
+    const p = PREMIOS.find(p => p.id === e.target.dataset.p);
+    if (e.target === bg || e.target.hasAttribute("data-x")) bg.remove();
+    if (p){ bg.remove();
+      movimientos.push({id:uid(), tel:x.tel, tipo:"canje", puntos:-p.puntos, nota:`Canje: ${p.nom}`, fecha:hoyClave()});
+      guardarMov(); render(); toast(`Canjeado: ${p.nom}`); }
+  });
+  document.body.appendChild(bg);
+}
+function altaClub(k){
+  const x = cliDe(k);
+  confirmar(`¿Alta en el ${CLUB.nombre}?`, `${esc(x.nombre)} pagará ${dinero(CLUB.precio)} al mes. Se marca la cuota de este mes como cobrada.`, "Dar de alta", () => {
+    socias = socias.filter(s => !mismoTel(s.tel, x.tel));
+    socias.push({tel:x.tel, nombre:x.nombre, desde:hoyClave(), pagos:[mesActual()]});
+    guardarSocias(); render(); toast(`${x.nombre.split(" ")[0]} ya es del Club ✨`);
+  });
+}
+function editarCumple(k){
+  const s = socias.find(s => k9(s.tel) === k && !s.baja);
+  const meses = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>🎂 Cumpleaños de ${esc(s.nombre)}</h3>
+    <p class="muted">Ese día y los ${CLUB.diasCumple} siguientes tendrá un ${CLUB.dtoCumple} % en una sesión.</p>
+    <div style="display:flex;gap:8px;margin:10px 0 14px">
+      <select id="m-dia" style="flex:1;padding:10px;border-radius:12px"><option value="">Día</option>${Array.from({length:31}, (_,i) => `<option ${s.cumple && +s.cumple.slice(3) === i+1 ? "selected" : ""}>${i+1}</option>`).join("")}</select>
+      <select id="m-mes" style="flex:2;padding:10px;border-radius:12px"><option value="">Mes</option>${meses.map((m,i) => `<option value="${i+1}" ${s.cumple && +s.cumple.slice(0,2) === i+1 ? "selected" : ""}>${m}</option>`).join("")}</select></div>
+    <div class="bts"><button class="btn sec2" data-x>Volver</button><button class="btn" data-ok>Guardar</button></div></div>`;
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) bg.remove();
+    if (e.target.hasAttribute("data-ok")){
+      const d = +bg.querySelector("#m-dia").value, m = +bg.querySelector("#m-mes").value;
+      if (!d || !m || d > new Date(2024, m, 0).getDate()) return toast("Elige una fecha válida");
+      s.cumple = `${pad(m)}-${pad(d)}`; guardarSocias(); bg.remove(); render(); toast("Cumpleaños guardado 🎂");
+    }
+  });
+  document.body.appendChild(bg);
+}
+function bajaClub(k){
+  const s = socias.find(s => k9(s.tel) === k && !s.baja);
+  confirmar(`¿Baja del ${CLUB.nombre}?`, `${esc(s.nombre)} dejará de pagar la cuota y de tener las ventajas.`, "Dar de baja", () => {
+    s.baja = hoyClave(); guardarSocias(); render(); toast("Baja registrada");
+  });
+}
+function cobrarCuota(k){
+  const s = socias.find(s => k9(s.tel) === k && !s.baja);
+  if (!s.pagos.includes(mesActual())) s.pagos.push(mesActual());
+  guardarSocias(); render(); toast(`Cuota de ${s.nombre.split(" ")[0]} cobrada`);
+}
+
+/* ---------- Nueva cita (llamadas, WhatsApp o en persona) ---------- */
+function vNueva(){
+  const n = nueva, bn = n.bono && bonos.find(b => b.id === n.bono);
+  const opciones = bn ? serviciosBono(bn).map(serv) : SERVICIOS;   // con bono: solo sus servicios
+  if (!opciones.some(x => x.id === n.servicio)) n.servicio = opciones[0].id;
+  const s = serv(n.servicio);
+  if (n.fecha < hoyClave()) n.fecha = hoyClave();
+  if (bn) { n.extras = []; n.personas = 1; }
+  n.extras = (n.extras || []).filter(id => id !== n.servicio);
+  const durN = durCita({servicio:n.servicio, extras:(n.extras||[]).map(id => ({servicio:id})), personas:n.personas});
+  const compN = compartirCita({servicio:n.servicio, extras:(n.extras||[]).map(id => ({servicio:id})), personas:n.personas});
+  const horas = horasDisponibles(n.fecha, durN, 0, null, compN);
+  // Rocío puede elegir también horas ya ocupadas (doble cita); solo se bloquean las que ya han pasado
+  horas.forEach(h => { h.ocupada = !h.libre && solapes(n.fecha, h.hora, durN).length > 0; h.pasada = !h.libre && !h.ocupada; });
+  if (n.hora && !n.fuera && !horas.find(h => h.hora === n.hora && !h.pasada)) n.hora = null;
+  return `${cabecera()}<div class="sec">
+    <h3>${n.bono ? "Reservar sesión del bono" : "Añadir cita"}</h3>
+    ${bn ? (() => { const b = infoBono(n.bono); return `<div class="card" style="padding:12px 14px">🎟️ <b>${esc(bn.titulo)}</b> · ${esc(bn.nombre)} · quedan ${b.quedan} de ${b.total}</div>`; })() : ""}
+    <p class="muted" style="margin-top:-4px">Para citas que te piden por teléfono, WhatsApp o en persona.</p>
+    <div class="campo"><label for="n-serv">Servicio</label>
+      <select id="n-serv" onchange="leerNueva();nueva.servicio=this.value;nueva.zonaSel=null;render()">${opciones.map(x => `<option value="${x.id}" ${x.id===n.servicio?"selected":""}>${esc(x.nom)} (${durTxt(x.dur)})</option>`).join("")}</select></div>
+    ${s.zonas ? s.zonas.map((g, gi) => `<div class="campo"><label for="n-zona-${gi}">${esc(g.tit)}</label>
+      <select id="n-zona-${gi}" onchange="leerNueva()"><option value="">— Elige la zona —</option>${g.ops.map(o => `<option ${(n.zonaSel||[])[gi] === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`).join("") : ""}
+    ${s.personasMax > 1 && !bn ? `<div class="campo"><label for="n-pers">Personas</label>
+      <select id="n-pers" onchange="leerNueva();nueva.personas=+this.value;nueva.hora=null;render()">${Array.from({length:s.personasMax}, (_, i) => i + 1).map(k => `<option value="${k}" ${k === (n.personas||1) ? "selected" : ""}>${k === 1 ? "1 persona" : k + " personas"}</option>`).join("")}</select></div>` : ""}
+    ${bn ? "" : `<div class="campo"><label>Más tratamientos en esta cita</label>
+      ${(n.extras||[]).map(id => { const x = serv(id); return `<div class="fila-extra"><span>➕ ${esc(x.nom)} <small class="muted">· ${durTxt(x.dur)}</small></span><button class="quitar" onclick="leerNueva();nueva.extras=nueva.extras.filter(e=>e!=='${id}');nueva.hora=null;render()" aria-label="Quitar">×</button></div>
+        ${x.zonas ? x.zonas.map((g, gi) => `<select id="n-ez-${id}-${gi}" onchange="leerNueva()" style="margin:4px 0 6px"><option value="">— ${esc(g.tit)} (${esc(x.nom)}) —</option>${g.ops.map(o => `<option ${((n.zonasExtra||{})[id]||[])[gi] === o ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`).join("") : ""}`; }).join("")}
+      <select onchange="leerNueva();if(this.value){nueva.extras=[...(nueva.extras||[]),this.value];nueva.hora=null;render()}"><option value="">➕ Añadir otro tratamiento…</option>${SERVICIOS.filter(x => x.id !== n.servicio && !(n.extras||[]).includes(x.id)).map(x => `<option value="${x.id}">${esc(x.nom)} (${durTxt(x.dur)})</option>`).join("")}</select>
+      ${(n.extras||[]).length || (n.personas||1) > 1 ? `<div class="total-extra"><span>Duración total</span><b>⏱️ ${durTxt(durN)}</b></div>` : ""}</div>`}
+    <div class="campo"><label for="n-fecha">Fecha</label>
+      <input id="n-fecha" type="date" min="${hoyClave()}" value="${n.fecha}" onchange="leerNueva();nueva.fecha=this.value||hoyClave();render()"></div>
+    <label class="chk fuera-horario"><input type="checkbox" id="n-fuera" ${n.fuera ? "checked" : ""} onchange="leerNueva();nueva.fuera=this.checked;nueva.hora=null;render()">
+      🌙 <b>Fuera de horario</b> <span class="muted" style="font-size:13px">(cualquier día y hora, solo desde tu agenda)</span></label>
+    <div class="campo"><label for="n-hora-libre">Hora</label>
+      ${n.fuera ? `<input id="n-hora-libre" type="time" step="300" value="${n.hora || ""}" onchange="leerNueva();nueva.hora=this.value||null;render()">
+        ${n.hora ? `<small class="muted" style="display:block;margin-top:4px">De ${n.hora} a ${aHora(aMin(n.hora) + durN)} (${durTxt(durN)})</small>` : ""}
+        ${n.hora && solapes(n.fecha, n.hora, durN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
+          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
+      : horas.length ? `<div class="horas">${horas.map(h => `<button class="hora ${h.hora===n.hora?"on":""} ${h.ocupada?"ocupada":""}" ${h.pasada?"disabled":""} onclick="leerNueva();nueva.hora='${h.hora}';render()">${h.hora}</button>`).join("")}</div>
+        ${horas.some(h => h.ocupada) ? `<small class="muted" style="display:block;margin-top:6px">Las horas rayadas ya tienen cita: puedes elegirlas igualmente para atender a dos personas a la vez.</small>` : ""}
+        ${n.hora && solapes(n.fecha, n.hora, durN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
+          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
+                     : `<p class="muted">El salón está cerrado ese día. Marca "Fuera de horario" para darle cita igualmente.</p>`}</div>
+    <div class="campo"><label for="n-nom">Nombre de la clienta</label><input id="n-nom" autocomplete="off" value="${esc(n.nombre||"")}"></div>
+    <div class="campo"><label for="n-tel">Teléfono</label><input id="n-tel" type="tel" inputmode="tel" autocomplete="off" value="${esc(n.tel||"")}"></div>
+    <div class="campo"><label for="n-email">Email (opcional)</label><input id="n-email" type="email" inputmode="email" autocapitalize="off" autocomplete="off" value="${esc(n.email||"")}"></div>
+    <div class="campo"><label for="n-notas">Notas (opcional)</label><textarea id="n-notas">${esc(n.notas||"")}</textarea></div>
+    ${(() => { const D = !n.bono && n.tel && mejorDescuento(n.tel, n.fecha); return D ? `<div class="card" style="padding:10px 14px;font-size:13.5px">${D.motivo === "cumple" ? "🎂" : "✨"} Se le aplicará un <b>${D.dto} %</b> ${D.txt}</div>` : ""; })()}
+    <div id="n-err" class="error" style="margin-bottom:10px"></div>
+    <button class="btn" onclick="guardarNueva()">Guardar cita</button>
+  </div>`;
+}
+// Citas que coinciden con un hueco (para avisar al poner una cita fuera de horario)
+const solapes = (fecha, hora, dur, ignorar) => citas.filter(c => c.fecha === fecha && c.id !== ignorar && c.estado !== "cancelada" && c.estado !== "pago"
+  && aMin(hora) < aMin(c.hora) + durCita(c) && aMin(hora) + dur > aMin(c.hora));
+function leerNueva(){
+  if (!$("#n-nom")) return;
+  if (nueva.fuera && $("#n-hora-libre")) nueva.hora = $("#n-hora-libre").value || null;
+  const sz = serv(nueva.servicio);
+  nueva.zonaSel = sz.zonas ? sz.zonas.map((g, gi) => $(`#n-zona-${gi}`)?.value || null) : null;
+  nueva.zonasExtra = Object.fromEntries((nueva.extras||[]).filter(id => serv(id).zonas).map(id => [id, serv(id).zonas.map((g, gi) => $(`#n-ez-${id}-${gi}`)?.value || null)]));
+  nueva.nombre = $("#n-nom").value.trim(); nueva.tel = $("#n-tel").value.trim(); nueva.email = $("#n-email").value.trim().toLowerCase(); nueva.notas = $("#n-notas").value.trim();
+}
+function guardarNueva(){
+  leerNueva();
+  const n = nueva;
+  const sv = serv(n.servicio);
+  if (sv.zonas && !(n.zonaSel || []).every(Boolean)) return $("#n-err").textContent = "Elige la zona del láser.";
+  if ((n.extras||[]).some(id => serv(id).zonas && !((n.zonasExtra||{})[id]||[]).every(Boolean))) return $("#n-err").textContent = "Elige la zona de cada tratamiento de láser.";
+  if (!n.hora) return $("#n-err").textContent = "Elige una hora.";
+  if (n.nombre.length < 2) return $("#n-err").textContent = "Escribe el nombre de la clienta.";
+  if (n.tel.replace(/\D/g,"").length < 9) return $("#n-err").textContent = "Escribe un teléfono válido.";
+  const nc = {id:uid(), servicio:n.servicio, fecha:n.fecha, hora:n.hora, nombre:n.nombre, tel:n.tel, email:n.email || clientas().find(x => mismoTel(x.tel, n.tel))?.email || "", notas:n.notas||"", estado:"confirmada", origen:"salon", creada:Date.now()};
+  if (sv.zonas) nc.zona = textoZona(sv, n.zonaSel);
+  if ((n.extras||[]).length) nc.extras = n.extras.map(id => serv(id).zonas ? {servicio:id, zona:textoZona(serv(id), n.zonasExtra[id])} : {servicio:id});
+  if ((n.personas||1) > 1 && sv.personasMax > 1) nc.personas = Math.min(n.personas, sv.personasMax);
+  // Descuento del Club / cumpleaños (no en sesiones de bono)
+  const D = !n.bono && mejorDescuento(n.tel, n.fecha);
+  if (D){ nc.descuento = D.dto; nc.motivoDto = D.motivo; }
+  // Sesión de un bono (si no se ha cambiado el servicio)
+  const bn = n.bono && bonos.find(b => b.id === n.bono);
+  if (bn && serviciosBono(bn).includes(n.servicio) && infoBono(n.bono).porReservar > 0) nc.bono = n.bono;
+  const guardar = () => { citas.push(nc); guardarCitas(); diaSel = n.fecha; nueva = null; toast("Cita guardada"); ir("dia"); };
+  if (n.fuera) nc.fueraHorario = true;
+  // Si coincide con otra cita, Rocío decide si la guarda igualmente (solo desde la agenda)
+  const comp = compartirCita(nc);
+  const cabe = comp && !n.fuera && horasDisponibles(n.fecha, durCita(nc), -9999, null, comp).find(h => h.hora === n.hora)?.libre;   // anticelulítico compartido
+  const choca = cabe ? [] : solapes(n.fecha, n.hora, durCita(nc));
+  if (choca.length){
+    nc.dobleCita = true;
+    return confirmar("Esa hora coincide con otra cita",
+      `${choca.map(c => `${esc(c.nombre)} · ${c.hora}–${aHora(aMin(c.hora) + durCita(c))}`).join("<br>")}<br><br>¿La guardas igualmente?`, "Guardar igualmente", guardar);
+  }
+  guardar();
+}
+
+/* ---------- Render ---------- */
+function render(){
+  if (!abierta){ $("#app").innerHTML = vPin(); $("#nav").innerHTML = ""; activarPin(); return; }
+  const vistas = {dia:vDia, proximas:vProximas, clientas:vClientas, nueva:vNueva, bono:vBono};
+  if (vista === "bono" && !formBono) vista = "proximas";
+  $("#app").innerHTML = vistas[vista]();
+  const esc_ = seEscapan().length + publicaciones.filter(p => p.estado === "pendiente").length;
+  const tabs = [["dia","Día",ICON.dia],["proximas","Próximas",ICON.list],["clientas",`Clientas${esc_ ? ` <span class="badge">${esc_}</span>` : ""}`,ICON.users],["nueva","Añadir cita",ICON.plus]];
+  $("#nav").innerHTML = tabs.map(([k,t,i]) => `<button class="${vista===k?"on":""}" onclick="ir('${k}')"><span class="pill">${i}</span>${t}</button>`).join("");
+  const sel = document.querySelector(`#tira .dia.on`);
+  if (sel) sel.scrollIntoView({inline:"center", block:"nearest"});
+}
+render();
+</script>
+</body>
+</html>
