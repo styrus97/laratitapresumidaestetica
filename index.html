@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=3">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=53">
+<link rel="stylesheet" href="estilos.css?v=54">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -20,9 +20,13 @@
 <nav class="nav" id="nav"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="comun.js?v=53"></script>
-<script src="juego.js?v=53"></script>
-<script src="vuelo.js?v=53"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="comun.js?v=54"></script>
+<script src="nube.js?v=54"></script>
+<script src="juego.js?v=54"></script>
+<script src="vuelo.js?v=54"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -456,7 +460,7 @@ function guardarDatos(){
   if ($("#f-acomp") && reserva.acompanante.length < 2) return $("#f-err").textContent = "Escribe el nombre de la otra persona.";
   if (reserva.tel.replace(/\D/g, "").length < 9) return $("#f-err").textContent = "Escribe un teléfono válido.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(reserva.email)) return $("#f-err").textContent = "Escribe un email válido.";
-  perfil = {...perfil, nombre: reserva.nombre, tel: reserva.tel, email: reserva.email}; store.set("perfil", perfil);
+  perfil = {...perfil, nombre: reserva.nombre, tel: reserva.tel, email: reserva.email}; store.set("perfil", perfil); Nube.telefonoCambiado();
   reserva.paso = 4; render(); scrollTo(0,0);
 }
 // Vale de premio que se aplica solo: citas normales con precio (no bonos ni promos)
@@ -916,6 +920,7 @@ function render(){
   $("#nav").innerHTML = tabs.map(([k,t,i]) => `<button class="${vista===k?"on":""}" onclick="${k==='reservar' && reserva?.paso===5 ? "reserva=null;" : ""}ir('${k}')"><span class="pill">${i}</span>${t}</button>`).join("");
 }
 render();
+Nube.iniciar("clienta");   // conecta con la base de datos compartida (si hay internet)
 // Primera vez que se abre la app: bienvenida de Rocío
 (() => { let ya = null; try { ya = localStorage.getItem("ratita_bienvenida"); } catch(e){}
   if (!ya) setTimeout(() => bienvenida(false), 400); })();

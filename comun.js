@@ -490,7 +490,8 @@ const store = {
   set(k, v){ try{ localStorage.setItem("ratita_"+k, JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 let citas = store.get("citas", []);
-const guardarCitas = () => store.set("citas", citas);
+const enNube = col => { if (typeof Nube !== "undefined") Nube.subir(col); };   // sube el cambio a la base de datos compartida
+const guardarCitas = () => { store.set("citas", citas); enNube("citas"); };
 // Si se reserva en otra pestaña del mismo teléfono, refrescar
 window.addEventListener("storage", e => { if (e.key === "ratita_citas"){ citas = store.get("citas", []); if (typeof render === "function") render(); } });
 
@@ -539,7 +540,7 @@ const precioCita = c => c.bono && !c.promo ? 0 : conVale(conDescuento(c.promo &&
    precio y caducidad) o se crean solos al cobrar una promo con "sesiones".
    Cada cita de un bono lleva bono:<id>. Se descuenta una sesión cuando se marca como "Completada". */
 let bonos = store.get("bonos", []);   // {id, tel, nombre, email, titulo, descripcion, servicios:[ids], otro?:{nom,dur}, sesiones, precio, caduca, cobrado, creado, origen, anulado?}
-const guardarBonos = () => store.set("bonos", bonos);
+const guardarBonos = () => { store.set("bonos", bonos); enNube("bonos"); };
 // Bonos de promo creados con la versión anterior (vivían dentro de la primera cita): pasarlos a la lista de bonos
 citas.filter(c => c.promo && c.promo.sesiones > 1 && c.pagada && !bonos.some(b => b.id === c.id)).forEach(c => { bonoDePromo(c); });
 if (citas.some(c => c.bono)) guardarCitas();
@@ -677,8 +678,8 @@ function tarjetaCita(c, acciones, verCliente){
    las reseñas, canjes y ajustes se guardan en "movimientos". */
 let movimientos = store.get("movimientos", []);   // {id, tel, tipo:"resena"|"canje"|"ajuste", puntos, nota, fecha}
 let socias = store.get("socias", []);             // {tel, nombre, desde:"AAAA-MM-DD", pagos:["AAAA-MM", ...], baja?}
-const guardarMov = () => store.set("movimientos", movimientos);
-const guardarSocias = () => store.set("socias", socias);
+const guardarMov = () => { store.set("movimientos", movimientos); enNube("movimientos"); };
+const guardarSocias = () => { store.set("socias", socias); enNube("socias"); };
 window.addEventListener("storage", e => {
   if (e.key === "ratita_movimientos") movimientos = store.get("movimientos", []);
   if (e.key === "ratita_socias") socias = store.get("socias", []);
@@ -765,7 +766,8 @@ const seEscapan = () => clientas().filter(x => x.ultima && !x.proxima && x.diasS
    Cada publicación la revisa el salón antes de que la vean las demás (estado "pendiente" → "aprobada" / "rechazada"). */
 let publicaciones = store.get("publicaciones", []);  // {id, tel, nombre, servicio, texto, fotos:[{src, etiqueta}], estado, fecha, megusta:[], respuesta?:{texto, fecha}}
 function guardarPubs(){
-  if (store.set("publicaciones", publicaciones)) return true;
+  enNube("publicaciones");
+  if (store.set("publicaciones", publicaciones) || (typeof Nube !== "undefined" && Nube.conectada)) return true;
   toast("No queda espacio en este móvil para más fotos"); return false;
 }
 window.addEventListener("storage", e => { if (e.key === "ratita_publicaciones"){ publicaciones = store.get("publicaciones", []); if (typeof render === "function") render(); } });

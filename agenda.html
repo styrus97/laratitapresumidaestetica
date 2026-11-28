@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=53">
+<link rel="stylesheet" href="estilos.css?v=54">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -21,9 +21,17 @@
 <nav class="nav" id="nav"></nav>
 <div class="toast" id="toast"></div>
 
-<script src="comun.js?v=53"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script src="comun.js?v=54"></script>
+<script src="nube.js?v=54"></script>
 <script>
-let abierta = (() => { try { return sessionStorage.getItem("ratita_agenda_ok") === "1"; } catch(e){ return false; } })();
+// Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
+const conNube = Nube.activa;
+let comprobando = conNube;   // esperando a saber si ya había sesión iniciada
+let abierta = conNube ? false : (() => { try { return sessionStorage.getItem("ratita_agenda_ok") === "1"; } catch(e){ return false; } })();
+function alCambiarSesion(ok){ comprobando = false; abierta = ok; render(); }
 let vista = "dia";
 let diaSel = hoyClave();
 let nueva = null;   // {servicio, fecha, hora, nombre, tel, notas}
@@ -47,17 +55,19 @@ async function huella(txt){
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 // "Recordar en este móvil": se guarda la huella en el móvil de Rocío para no escribirla cada vez
-if (!abierta){ try { if (localStorage.getItem("ratita_agenda_recordar") === HUELLA_AGENDA) abierta = true; } catch(e){} }
+if (!abierta && !conNube){ try { if (localStorage.getItem("ratita_agenda_recordar") === HUELLA_AGENDA) abierta = true; } catch(e){} }
 function vPin(){
   return `<div class="vacio" style="padding-top:calc(60px + env(safe-area-inset-top))">
     <div class="raton">${RATON(96)}</div>
     <h2 style="font-size:30px;color:var(--ciruela)">Agenda del salón</h2>
-    <p>Introduce la contraseña para entrar.</p>
+    ${comprobando ? `<p class="muted">Conectando…</p>` : `<p>Introduce la contraseña para entrar.</p>
+    ${conNube ? "" : `<p class="muted" style="font-size:13px">Sin conexión: se abrirán los datos guardados en este móvil.</p>`}
     <form id="f-pin" style="max-width:280px;margin:0 auto">
+      ${conNube ? `<input type="email" autocomplete="username" value="${Nube.ROCIO}" style="display:none" aria-hidden="true">` : ""}
       <input id="pin" type="password" autocomplete="current-password" aria-label="Contraseña" placeholder="Contraseña" style="width:100%;margin-bottom:10px">
-      <label class="chk" style="justify-content:center;margin-bottom:12px"><input type="checkbox" id="pin-rec" checked> Recordar en este móvil</label>
+      ${conNube ? "" : `<label class="chk" style="justify-content:center;margin-bottom:12px"><input type="checkbox" id="pin-rec" checked> Recordar en este móvil</label>`}
       <button class="btn" type="submit">Entrar</button>
-    </form>
+    </form>`}
   </div>`;
 }
 function activarPin(){
@@ -66,6 +76,12 @@ function activarPin(){
   inp.focus();
   f.addEventListener("submit", async e => {
     e.preventDefault();
+    if (conNube){
+      const b = f.querySelector("button"); b.disabled = true; b.textContent = "Entrando…";
+      try { await Nube.entrarRocio(inp.value); }   // al entrar, alCambiarSesion() abre la agenda
+      catch(err){ toast(err.code === "auth/network-request-failed" ? "Sin conexión. Inténtalo de nuevo." : "Contraseña incorrecta"); b.disabled = false; b.textContent = "Entrar"; inp.value = ""; inp.focus(); }
+      return;
+    }
     if (await huella(inp.value) === HUELLA_AGENDA){
       abierta = true;
       try { sessionStorage.setItem("ratita_agenda_ok","1"); if ($("#pin-rec").checked) localStorage.setItem("ratita_agenda_recordar", HUELLA_AGENDA); } catch(e){}
@@ -73,7 +89,7 @@ function activarPin(){
     } else { toast("Contraseña incorrecta"); inp.value = ""; inp.focus(); }
   });
 }
-function salir(){ abierta = false; try{ sessionStorage.removeItem("ratita_agenda_ok"); localStorage.removeItem("ratita_agenda_recordar"); }catch(e){} render(); }
+function salir(){ abierta = false; if (conNube) Nube.salir(); try{ sessionStorage.removeItem("ratita_agenda_ok"); localStorage.removeItem("ratita_agenda_recordar"); }catch(e){} render(); }
 
 /* ---------- Acciones sobre una cita ---------- */
 function accionesSalon(c){
@@ -602,6 +618,7 @@ function render(){
   if (sel) sel.scrollIntoView({inline:"center", block:"nearest"});
 }
 render();
+if (conNube) Nube.iniciar("rocio");   // comprueba si Rocío ya había entrado y conecta con la base de datos
 </script>
 </body>
 </html>
