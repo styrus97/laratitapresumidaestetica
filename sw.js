@@ -1,5 +1,5 @@
 // Service worker: permite instalar las apps y usarlas sin conexión
-const CACHE = "ratita-v54";
+const CACHE = "ratita-v55";
 const ARCHIVOS = ["./", "./index.html", "./agenda.html", "./estilos.css", "./comun.js", "./juego.js", "./vuelo.js", "./nube.js",
   "./manifest.json", "./agenda.webmanifest",
   "./img-raton.png", "./img-nombre.png", "./img-icon-192.png", "./img-icon-512.png", "./img-apple-touch-icon.png",
@@ -17,6 +17,14 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
   self.clients.claim();
+});
+// Al tocar un aviso de cita: abrir (o traer al frente) la agenda
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type: "window", includeUncontrolled: true}).then(ls => {
+    const a = ls.find(c => /agenda/.test(c.url));
+    return a ? a.focus() : self.clients.openWindow("./agenda.html");
+  }));
 });
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;

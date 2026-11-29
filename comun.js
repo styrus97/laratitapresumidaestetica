@@ -74,7 +74,8 @@ const SERVICIOS = [
   {id:"mani-semi", cat:"Manicura", ico:"manicura", nom:"Esmaltado semipermanente", dur:45, precio:18},
   {id:"mani-niv",  cat:"Manicura", ico:"manicura", nom:"Esmaltado con nivelación", dur:60, precio:25},
   // Solárium
-  {id:"solar",   cat:"Solárium", ico:"solarium", nom:"Sesión de solárium", dur:15, precio:6},
+  // aparte: máquina propia → no ocupa la cabina de los demás tratamientos, solo choca con otras sesiones de solárium
+  {id:"solar",   cat:"Solárium", ico:"solarium", nom:"Sesión de solárium", dur:15, precio:6, aparte:"solarium"},
 ];
 const nota = {};   // texto opcional por categoría que sale encima de la lista al reservar
 
@@ -422,7 +423,7 @@ const promosActivas = () => { const h = hoyClave();
 const FIDELIDAD = {
   visita: 10,          // puntos por cada cita completada
   resena: 20,          // puntos por dejar una reseña en Google (los da la esteticista)
-  amiga: 30,           // puntos por traer a una amiga (cuando la amiga completa su primera cita)
+  amiga: 30,           // puntos por traer a una amiga (cuando la amiga completa Y paga su primera cita)
   descuentoApp: 10,    // % de regalo en la próxima sesión al abrir el enlace de la app que envía Rocío (una sola vez)
   descuentoAmiga: 10,  // % de descuento para la amiga invitada en su primera cita (no se suma a promos ni bonos)
   diasInactiva: 45,    // días sin venir para avisar de que una clienta "se está escapando"
@@ -530,6 +531,10 @@ const serviciosCita = c => [c.servicio, ...(c.extras || []).map(e => e.servicio)
 const personasCita = c => Math.min(c.personas || 1, serv(c.servicio).personasMax || 1);
 const durCita = c => serviciosCita(c).reduce((t, id) => t + (serv(id).dur || 0), 0);   // varias personas: a la vez, mismo tiempo
 // Datos para compartir hora (solo citas de un único tratamiento con capacidad > 1)
+// Qué "espacios" usa una cita: la cabina de Rocío y/o el solárium (que va aparte)
+const carriles = ids => [...new Set(ids.map(id => serv(id).aparte || "cabina"))];
+const carrilesCita = c => carriles(serviciosCita(c));
+const compartenCarril = (a, b) => a.some(x => b.includes(x));
 const compartirCita = c => (serv(c.servicio).capacidad || 1) > 1 && !(c.extras && c.extras.length) ? {servicio: c.servicio, personas: personasCita(c)} : null;
 const nombreCita = c => serviciosCita(c).map(id => serv(id).nom).join(" + ") + (personasCita(c) > 1 ? ` (${personasCita(c)} personas)` : "");
 const sumaPrecios = (ids, personas = 1) => ids.some(id => serv(id).precio == null) ? null : Math.round(ids.reduce((t, id, i) => t + serv(id).precio * (i === 0 ? personas : 1), 0) * 100) / 100;
@@ -598,17 +603,20 @@ function confirmar(titulo, texto, okTxt, onOk){
 /* ---------- Disponibilidad ---------- */
 /* compartir = {servicio, personas}: para tratamientos con "capacidad" (anticelulítico: 2 a la vez) una hora con citas
    del MISMO tratamiento sigue libre mientras no se pase de la capacidad. */
-function horasDisponibles(fecha, dur, margen = 30, ignorar = null, compartir = null){
+/* ids = tratamientos de la cita nueva: el solárium solo choca con otras sesiones de solárium (y al revés).
+   margen = minutos mínimos de antelación para pedir cita hoy (las clientas: 30). */
+function horasDisponibles(fecha, dur, margen = 30, ignorar = null, compartir = null, ids = null){
   const tramos = tramosDia(deClave(fecha).getDay());
   if (!tramos.length) return [];
+  const mios = carriles(ids && ids.length ? ids : compartir ? [compartir.servicio] : ["?"]);
   // Las citas pendientes de pago no ocupan la hora
-  const ocupadas = citas.filter(c => c.fecha === fecha && c.estado !== "cancelada" && c.estado !== "pago" && c.id !== ignorar)
+  const ocupadas = citas.filter(c => c.fecha === fecha && c.estado !== "cancelada" && c.estado !== "pago" && c.id !== ignorar && compartenCarril(carrilesCita(c), mios))
                         .map(c => ({a: aMin(c.hora), b: aMin(c.hora) + durCita(c), sid: c.servicio, solo: !(c.extras && c.extras.length), pers: personasCita(c)}));
   const res = [];
   // Una cita tiene que caber entera dentro de un tramo (no puede empezar por la mañana y acabar por la tarde)
   tramos.forEach(([ini, fin]) => {
     for (let m = ini; m + dur <= fin; m += SALON.intervalo){
-      const pasada = fecha === hoyClave() && m <= ahoraMin() + margen;
+      const pasada = fecha === hoyClave() && m < ahoraMin() + margen;
       const encima = ocupadas.filter(o => m < o.b && m + dur > o.a);
       let choca = encima.length > 0;
       if (choca && compartir){
@@ -717,13 +725,17 @@ function mejorDescuento(tel, fecha, opciones = {}){
   return posibles.sort((a, b) => b.dto - a.dto)[0] || null;
 }
 const socia = tel => socias.find(s => mismoTel(s.tel, tel) && !s.baja);
-// Amigas traídas: teléfonos distintos que vinieron con su enlace y ya completaron una cita
-const amigasDe = tel => [...new Set(citas.filter(c => c.amiga && mismoTel(c.amiga, tel) && !mismoTel(c.tel, tel) && c.estado === "completada").map(c => c.tel.replace(/\D/g,"").slice(-9)))];
+// Amigas traídas: teléfonos distintos que vinieron con su enlace y ya tienen su primera cita COMPLETADA Y PAGADA
+const citaAmigaHecha = c => c.amiga && c.estado === "completada" && c.pagada;
+const amigasDe = tel => [...new Set(citas.filter(c => citaAmigaHecha(c) && mismoTel(c.amiga, tel) && !mismoTel(c.tel, tel)).map(c => c.tel.replace(/\D/g,"").slice(-9)))];
+// Amigas que ya han pedido cita con su enlace pero aún no la han completado y pagado (puntos en espera)
+const amigasEnEspera = tel => [...new Set(citas.filter(c => c.amiga && mismoTel(c.amiga, tel) && !mismoTel(c.tel, tel) && c.estado !== "cancelada" && !citaAmigaHecha(c)).map(c => c.tel.replace(/\D/g,"").slice(-9)))]
+  .filter(t => !amigasDe(tel).includes(t));
 function historialPuntos(tel){
   const h = [];
   citas.filter(c => mismoTel(c.tel, tel) && c.estado === "completada").forEach(c =>
     h.push({fecha:c.fecha, puntos: FIDELIDAD.visita * (c.dobles ? 2 : 1), txt:`Visita · ${nombreCita(c)}${c.dobles ? " (puntos dobles Club)" : ""}`}));
-  amigasDe(tel).forEach(t => { const c = citas.filter(x => x.tel.replace(/\D/g,"").slice(-9) === t && x.estado === "completada").sort(porFecha)[0];
+  amigasDe(tel).forEach(t => { const c = citas.filter(x => x.tel.replace(/\D/g,"").slice(-9) === t && citaAmigaHecha(x) && mismoTel(x.amiga, tel)).sort(porFecha)[0];
     h.push({fecha:c.fecha, puntos:FIDELIDAD.amiga, txt:`Has traído a ${c.nombre.split(" ")[0]}`}); });
   movimientos.filter(m => mismoTel(m.tel, tel)).forEach(m => h.push({fecha:m.fecha, puntos:m.puntos, txt:m.nota}));
   return h.sort((a,b) => b.fecha.localeCompare(a.fecha));
@@ -835,7 +847,9 @@ function anadirCalendario(id){
 function cancelarCita(id){
   const c = citas.find(x => x.id === id), s = serv(c.servicio);
   confirmar("¿Cancelar esta cita?", `${esc(nombreCita(c))} · ${fechaLarga(c.fecha)} a las ${c.hora}`, "Sí, cancelar", () => {
-    c.estado = "cancelada"; guardarCitas(); render(); toast("Cita cancelada");
+    c.estado = "cancelada";
+    if (typeof alAvisoCita === "function") c.canceladaPor = "salon";   // desde la agenda (la clienta solo puede cambiar el estado)
+    guardarCitas(); render(); toast("Cita cancelada");
   });
 }
 

@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=54">
+<link rel="stylesheet" href="estilos.css?v=55">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=54"></script>
-<script src="nube.js?v=54"></script>
+<script src="comun.js?v=55"></script>
+<script src="nube.js?v=55"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -42,9 +42,67 @@ function cabecera(){
   return `<header class="cab-agenda">
     <div class="logo"><img src="img-raton.png" alt=""></div>
     <div><small>LA RATITA PRESUMIDA</small><h2>Agenda</h2></div>
+    ${puedeNotificar() && Notification.permission !== "granted" ? `<button class="btn-sm gris" onclick="activarAvisos()" title="Activar avisos">🔔</button>` : ""}
     <button class="btn-sm" onclick="salir()">Salir</button>
-  </header>`;
+  </header>${cajaAvisos()}`;
 }
+
+/* ---------- Avisos: citas nuevas y cancelaciones que hacen las clientas desde la app ----------
+   Salen como notificación del móvil (si Rocío las ha activado con la 🔔) y en una lista arriba de la agenda. */
+let avisos = store.get("avisos", []);   // {id, tipo:"nueva"|"cancelada", cita, fecha, hora, nombre, txt, t}
+const puedeNotificar = () => "Notification" in window && "serviceWorker" in navigator;
+function activarAvisos(){
+  if (!puedeNotificar()) return toast("Este móvil no permite avisos. En iPhone, abre la agenda desde el icono de la pantalla de inicio.");
+  Notification.requestPermission().then(p => {
+    render();
+    if (p === "granted") { toast("🔔 Avisos activados"); notificar("Avisos activados", "Te avisaré cuando te pidan o cancelen una cita."); }
+    else toast("Avisos no permitidos. Puedes activarlos en los ajustes del móvil.");
+  });
+}
+function notificar(titulo, cuerpo, tag){
+  if (!puedeNotificar() || Notification.permission !== "granted") return;
+  navigator.serviceWorker.ready.then(r => r.showNotification(titulo, {body: cuerpo, icon: "img-icon-agenda-192.png", badge: "img-icon-agenda-192.png", tag: tag || undefined, vibrate: [120, 60, 120]}))
+    .catch(() => { try { new Notification(titulo, {body: cuerpo}); } catch(e){} });
+}
+function textoAviso(tipo, c){
+  const quien = (c.nombre || "Una clienta").split(" ")[0];
+  const cuando = `${fechaLarga(c.fecha)} a las ${c.hora}`;
+  if (tipo === "cancelada") return {tit: "❌ Cita cancelada", txt: `${quien} ha cancelado ${nombreCita(c)} · ${cuando}`};
+  if (c.estado === "pago") return {tit: "💸 Nueva solicitud (pendiente de Bizum)", txt: `${quien} · ${nombreCita(c)} · ${cuando}`};
+  return {tit: "📅 Nueva cita", txt: `${quien} · ${nombreCita(c)} · ${cuando}`};
+}
+function anotarAviso(tipo, c){
+  const id = tipo + ":" + c.id;
+  if (avisos.some(a => a.id === id)) return false;
+  const {tit, txt} = textoAviso(tipo, c);
+  avisos = [{id, tipo, cita: c.id, fecha: c.fecha, tit, txt, t: Date.now()}, ...avisos].slice(0, 30);
+  store.set("avisos", avisos);
+  return {tit, txt};
+}
+// Llega en directo desde la nube (nube.js)
+function alAvisoCita(tipo, c){
+  const a = anotarAviso(tipo, c); if (!a) return;
+  notificar(a.tit, a.txt, tipo + c.id);
+  if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+  toast(`${a.tit}: ${a.txt}`);
+}
+// Al abrir la agenda: citas pedidas desde la app mientras estaba cerrada
+function alCargarCitas(){
+  const ultima = store.get("ultimaVisita", 0);
+  if (ultima) citas.filter(c => c.origen === "app" && (c.creada || 0) > ultima && ["confirmada", "pago"].includes(c.estado)).forEach(c => anotarAviso("nueva", c));
+  store.set("ultimaVisita", Date.now());
+  render();
+}
+setInterval(() => { if (abierta) store.set("ultimaVisita", Date.now()); }, 60000);
+function cajaAvisos(){
+  const l = avisos.filter(a => !a.visto);
+  if (!l.length) return "";
+  return `<div class="card avisos"><div class="avisos-cab"><b>🔔 Novedades</b><button class="btn-sm gris" onclick="avisosVistos()">Entendido</button></div>
+    ${l.slice(0, 8).map(a => `<div class="aviso ${a.tipo}" onclick="verAviso('${a.fecha}')"><b>${esc(a.tit)}</b><div class="muted">${esc(a.txt)}</div></div>`).join("")}
+    ${l.length > 8 ? `<div class="muted" style="font-size:12.5px">y ${l.length - 8} más…</div>` : ""}</div>`;
+}
+function avisosVistos(){ avisos.forEach(a => a.visto = true); store.set("avisos", avisos); render(); }
+function verAviso(fecha){ diaSel = fecha; ir("dia"); }
 
 /* ---------- Acceso con contraseña ----------
    Solo se guarda la "huella" (SHA-256) de la contraseña, nunca la contraseña en sí.
@@ -109,26 +167,33 @@ function accionesSalon(c){
 function pagoRecibido(id){
   citas = store.get("citas", []);
   const c = citas.find(x => x.id === id);
-  const libre = horasDisponibles(c.fecha, durCita(c), -9999, c.id, compartirCita(c)).find(h => h.hora === c.hora)?.libre;
+  const libre = horasDisponibles(c.fecha, durCita(c), -9999, c.id, compartirCita(c), serviciosCita(c)).find(h => h.hora === c.hora)?.libre;
   if (!libre) return confirmar("Esa hora ya está ocupada",
     `Otra cita ocupa las ${c.hora} del ${fechaLarga(c.fecha)}. Escribe a ${esc(c.nombre)} para proponerle otra hora o devolverle el Bizum.`,
-    "Rechazar solicitud", () => { c.estado = "cancelada"; guardarCitas(); render(); toast("Solicitud rechazada"); });
+    "Rechazar solicitud", () => { c.estado = "cancelada"; c.canceladaPor = "salon"; guardarCitas(); render(); toast("Solicitud rechazada"); });
   confirmar("¿Has recibido el Bizum?", `${dinero(precioCita(c))} de ${esc(c.nombre)} · concepto "${esc(conceptoBizum(c))}"`, "Sí, confirmar cita", () => {
     c.estado = "confirmada"; c.pagada = true; bonoDePromo(c); guardarCitas(); render(); toast("Cita confirmada y pagada");
-    const txt = `¡Hola ${c.nombre}! He recibido tu Bizum 💚 Tu cita en ${SALON.nombre} está confirmada: ${s.nom}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`;
+    const txt = `¡Hola ${c.nombre}! He recibido tu Bizum 💚 Tu cita en ${SALON.nombre} está confirmada: ${nombreCita(c)}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`;
     window.open(`https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(txt)}`, "_blank");
   });
 }
 function rechazar(id){
   const c = citas.find(x => x.id === id);
   confirmar("¿Rechazar esta solicitud?", `${esc(c.nombre)} · ${fechaLarga(c.fecha)} a las ${c.hora}. Si ya te había pagado, recuerda devolverle el Bizum.`, "Sí, rechazar", () => {
-    c.estado = "cancelada"; guardarCitas(); render(); toast("Solicitud rechazada");
+    c.estado = "cancelada"; c.canceladaPor = "salon"; guardarCitas(); render(); toast("Solicitud rechazada");
   });
 }
 function marcar(id){
-  const c = citas.find(x => x.id === id); c.estado = "completada";
+  const c = citas.find(x => x.id === id);
+  // Primera cita de una amiga invitada: la que la invitó suma sus puntos solo cuando está completada Y pagada
+  const padrina = c.amiga && clientas().find(x => mismoTel(x.tel, c.amiga));
+  if (c.amiga && !c.pagada) return confirmar("¿Ha pagado la cita?",
+    `${esc(c.nombre)} viene invitada${padrina ? ` por ${esc(padrina.nombre)}` : ""}. Al confirmar que está completada y pagada, ${padrina ? esc(padrina.nombre.split(" ")[0]) : "quien la invitó"} suma +${FIDELIDAD.amiga} puntos.`,
+    "Sí, completada y pagada", () => { c.pagada = true; marcar(id); });
+  c.estado = "completada"; c.pagada = true;
   if (clubActivo(c.tel)) c.dobles = true;   // ventaja del Club (con la cuota al día): puntos dobles
   guardarCitas(); render();
+  if (padrina) return toast(`Cita completada · ${padrina.nombre.split(" ")[0]} suma +${FIDELIDAD.amiga} puntos por invitarla`);
   if (c.bono && bonos.some(b => b.id === c.bono)){ const b = infoBono(c.bono); toast(`Sesión descontada · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`} de ${b.total}`); }
   else if (esPrimeraSesion(c)) toast(`¡Primera visita de ${c.nombre.split(" ")[0]}! Puedes pedirle una reseña ⭐`);
   else toast("Cita marcada como completada");
@@ -519,9 +584,10 @@ function vNueva(){
   n.extras = (n.extras || []).filter(id => id !== n.servicio);
   const durN = durCita({servicio:n.servicio, extras:(n.extras||[]).map(id => ({servicio:id})), personas:n.personas});
   const compN = compartirCita({servicio:n.servicio, extras:(n.extras||[]).map(id => ({servicio:id})), personas:n.personas});
-  const horas = horasDisponibles(n.fecha, durN, 0, null, compN);
+  const idsN = [n.servicio, ...(n.extras||[])];
+  const horas = horasDisponibles(n.fecha, durN, 0, null, compN, idsN);
   // Rocío puede elegir también horas ya ocupadas (doble cita); solo se bloquean las que ya han pasado
-  horas.forEach(h => { h.ocupada = !h.libre && solapes(n.fecha, h.hora, durN).length > 0; h.pasada = !h.libre && !h.ocupada; });
+  horas.forEach(h => { h.ocupada = !h.libre && solapes(n.fecha, h.hora, durN, null, idsN).length > 0; h.pasada = !h.libre && !h.ocupada; });
   if (n.hora && !n.fuera && !horas.find(h => h.hora === n.hora && !h.pasada)) n.hora = null;
   return `${cabecera()}<div class="sec">
     <h3>${n.bono ? "Reservar sesión del bono" : "Añadir cita"}</h3>
@@ -545,12 +611,12 @@ function vNueva(){
     <div class="campo"><label for="n-hora-libre">Hora</label>
       ${n.fuera ? `<input id="n-hora-libre" type="time" step="300" value="${n.hora || ""}" onchange="leerNueva();nueva.hora=this.value||null;render()">
         ${n.hora ? `<small class="muted" style="display:block;margin-top:4px">De ${n.hora} a ${aHora(aMin(n.hora) + durN)} (${durTxt(durN)})</small>` : ""}
-        ${n.hora && solapes(n.fecha, n.hora, durN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
-          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
+        ${n.hora && solapes(n.fecha, n.hora, durN, null, idsN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN, null, idsN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
+          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN, null, idsN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
       : horas.length ? `<div class="horas">${horas.map(h => `<button class="hora ${h.hora===n.hora?"on":""} ${h.ocupada?"ocupada":""}" ${h.pasada?"disabled":""} onclick="leerNueva();nueva.hora='${h.hora}';render()">${h.hora}</button>`).join("")}</div>
         ${horas.some(h => h.ocupada) ? `<small class="muted" style="display:block;margin-top:6px">Las horas rayadas ya tienen cita: puedes elegirlas igualmente para atender a dos personas a la vez.</small>` : ""}
-        ${n.hora && solapes(n.fecha, n.hora, durN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
-          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
+        ${n.hora && solapes(n.fecha, n.hora, durN, null, idsN).length ? (horas.find(h => h.hora === n.hora)?.libre ? `<div class="aviso-solape compartida">👥 Comparte hora con: ${solapes(n.fecha, n.hora, durN, null, idsN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")} · máximo ${serv(n.servicio).capacidad} a la vez</div>`
+          : `<div class="aviso-solape">⚠️ Coincide con: ${solapes(n.fecha, n.hora, durN, null, idsN).map(c => `${esc(c.nombre.split(" ")[0])} (${c.hora})`).join(", ")}</div>`) : ""}`
                      : `<p class="muted">El salón está cerrado ese día. Marca "Fuera de horario" para darle cita igualmente.</p>`}</div>
     <div class="campo"><label for="n-nom">Nombre de la clienta</label><input id="n-nom" autocomplete="off" value="${esc(n.nombre||"")}"></div>
     <div class="campo"><label for="n-tel">Teléfono</label><input id="n-tel" type="tel" inputmode="tel" autocomplete="off" value="${esc(n.tel||"")}"></div>
@@ -562,7 +628,8 @@ function vNueva(){
   </div>`;
 }
 // Citas que coinciden con un hueco (para avisar al poner una cita fuera de horario)
-const solapes = (fecha, hora, dur, ignorar) => citas.filter(c => c.fecha === fecha && c.id !== ignorar && c.estado !== "cancelada" && c.estado !== "pago"
+const solapes = (fecha, hora, dur, ignorar, ids) => citas.filter(c => c.fecha === fecha && c.id !== ignorar && c.estado !== "cancelada" && c.estado !== "pago"
+  && compartenCarril(carrilesCita(c), carriles(ids && ids.length ? ids : ["?"]))
   && aMin(hora) < aMin(c.hora) + durCita(c) && aMin(hora) + dur > aMin(c.hora));
 function leerNueva(){
   if (!$("#n-nom")) return;
@@ -595,8 +662,8 @@ function guardarNueva(){
   if (n.fuera) nc.fueraHorario = true;
   // Si coincide con otra cita, Rocío decide si la guarda igualmente (solo desde la agenda)
   const comp = compartirCita(nc);
-  const cabe = comp && !n.fuera && horasDisponibles(n.fecha, durCita(nc), -9999, null, comp).find(h => h.hora === n.hora)?.libre;   // anticelulítico compartido
-  const choca = cabe ? [] : solapes(n.fecha, n.hora, durCita(nc));
+  const cabe = comp && !n.fuera && horasDisponibles(n.fecha, durCita(nc), -9999, null, comp, serviciosCita(nc)).find(h => h.hora === n.hora)?.libre;   // anticelulítico compartido
+  const choca = cabe ? [] : solapes(n.fecha, n.hora, durCita(nc), null, serviciosCita(nc));
   if (choca.length){
     nc.dobleCita = true;
     return confirmar("Esa hora coincide con otra cita",

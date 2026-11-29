@@ -60,10 +60,20 @@ const Nube = (() => {
   function escuchar(nombre, query, col){
     fuentes[nombre] = {};
     const un = query.onSnapshot(snap => {
+      const antes = fuentes[nombre] || {};
+      // Agenda de Rocío: avisar de las citas nuevas y de las cancelaciones que llegan de las clientas
+      if (nombre === "todo-citas" && cargadas.has(nombre) && typeof alAvisoCita === "function")
+        snap.docChanges().forEach(ch => {
+          if (ch.doc.metadata.hasPendingWrites) return;   // cambio hecho desde esta misma agenda
+          const d = {...ch.doc.data(), id: ch.doc.id}, v = antes[ch.doc.id];
+          if (ch.type === "added" && d.origen === "app" && ["confirmada", "pago"].includes(d.estado)) alAvisoCita("nueva", d);
+          if (ch.type === "modified" && d.estado === "cancelada" && !d.canceladaPor && v && v.estado !== "cancelada") alAvisoCita("cancelada", d);
+        });
       const m = {}; snap.forEach(doc => m[doc.id] = doc.data());
       fuentes[nombre] = m; combinar(col);
       // Primera vez: subir lo que este móvil tenía guardado y aún no está en la nube
-      if (!cargadas.has(nombre)){ cargadas.add(nombre); if (/^(todo|mis)-/.test(nombre)) subir(col); }
+      if (!cargadas.has(nombre)){ cargadas.add(nombre); if (/^(todo|mis)-/.test(nombre)) subir(col);
+        if (nombre === "todo-citas" && typeof alCargarCitas === "function") alCargarCitas(); }
     }, err => { console.warn("Nube:", nombre, err.code || err); if (!avisado && err.code === "permission-denied"){ avisado = true; } });
     quitar.push(un);
   }

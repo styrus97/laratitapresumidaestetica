@@ -8,11 +8,11 @@
 <meta name="apple-mobile-web-app-title" content="La Ratita">
 <title>La Ratita Presumida</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="img-icon-192.png?v=3" type="image/png">
-<link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=3">
+<link rel="icon" href="img-icon-192.png?v=4" type="image/png">
+<link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=54">
+<link rel="stylesheet" href="estilos.css?v=55">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=54"></script>
-<script src="nube.js?v=54"></script>
-<script src="juego.js?v=54"></script>
-<script src="vuelo.js?v=54"></script>
+<script src="comun.js?v=55"></script>
+<script src="nube.js?v=55"></script>
+<script src="juego.js?v=55"></script>
+<script src="vuelo.js?v=55"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -340,10 +340,10 @@ function vReservar(){
     for (let i = 0; i < diasReserva(r.tel || perfil.tel); i++){   // socias del Club: más días
       const d = new Date(); d.setDate(d.getDate()+i);
       const k = claveFecha(d);
-      dias.push({k, d, hay: horasDisponibles(k, durReserva(r), 30, null, compReserva(r)).some(h => h.libre)});
+      dias.push({k, d, hay: horasDisponibles(k, durReserva(r), 30, null, compReserva(r), idsReserva(r)).some(h => h.libre)});
     }
     if (!r.fecha || !dias.find(x => x.k === r.fecha && x.hay)) r.fecha = (dias.find(x => x.hay) || {}).k;
-    const horas = r.fecha ? horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r)) : [];
+    const horas = r.fecha ? horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r), idsReserva(r)) : [];
     const hayExtras = (r.extras || []).length > 0;
     cuerpo = `<div class="sec" style="padding-top:12px">
       <div class="card" style="display:flex;gap:12px;align-items:center;padding:12px 14px">
@@ -492,7 +492,7 @@ function avisoPreparacion(){
 function confirmarReserva(){
   const r = reserva, s = serv(r.servicio);
   citas = store.get("citas", []);   // por si la agenda cambió algo mientras tanto
-  const libre = horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r)).find(h => h.hora === r.hora)?.libre;
+  const libre = horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r), idsReserva(r)).find(h => h.hora === r.hora)?.libre;
   if (!libre){ toast("Ese horario ya no está disponible, elige otro."); r.paso = 2; r.hora = null; return render(); }
   const c = {id:uid(), servicio:r.servicio, fecha:r.fecha, hora:r.hora, nombre:r.nombre, tel:r.tel, email:r.email||"", notas:r.notas||"", estado: r.promo ? "pago" : "confirmada", origen:"app", creada:Date.now()};
   if (s.zonas) c.zona = textoZona(s, r.zonaSel);   // zona del láser que se va a tratar
@@ -591,8 +591,9 @@ function cajaInvitar(){
   return `<ol class="pasos-amiga">
       <li>Envíale tu enlace personal por WhatsApp o cópialo y pégalo donde quieras.</li>
       <li>Tu amiga pide su primera cita desde ese enlace y tiene un <b>${FIDELIDAD.descuentoAmiga} % de descuento</b>.</li>
-      <li>Cuando venga a su cita, tú sumas <b>+${FIDELIDAD.amiga} puntos</b>. ¡Sin límite de amigas!</li>
+      <li>Cuando tu amiga haya <b>venido y pagado su primera cita</b>, tú sumas <b>+${FIDELIDAD.amiga} puntos</b>. ¡Sin límite de amigas!</li>
     </ol>
+    ${(() => { const n = amigasEnEspera(perfil.tel).length; return n ? `<div class="muted" style="font-size:13px;margin:-2px 0 8px">⏳ ${n === 1 ? "1 amiga ya ha pedido cita" : `${n} amigas ya han pedido cita`} con tu enlace: sumarás +${FIDELIDAD.amiga * n} puntos cuando ${n === 1 ? "la complete y la pague" : "las completen y las paguen"}.</div>` : ""; })()}
     <div class="enlace-amiga" title="Tu enlace">${esc(enlaceAmiga())}</div>
     <div class="acciones" style="margin-top:8px">
       <a class="btn-sm wa" target="_blank" href="https://wa.me/?text=${encodeURIComponent(textoAmiga())}">Enviar por WhatsApp</a>

@@ -314,6 +314,13 @@ input,textarea,select{font:inherit;color:inherit}
 .cab-agenda h2{font-size:24px;line-height:1.05}
 .cab-agenda small{display:block;font-size:12px;opacity:.75;letter-spacing:.04em}
 .cab-agenda .btn-sm{margin-left:auto;background:rgba(255,255,255,.12);color:#fff}
+.cab-agenda .btn-sm + .btn-sm{margin-left:0}
+/* Avisos de citas nuevas / canceladas */
+.card.avisos{margin:14px 16px 0;padding:12px 14px;border-left:4px solid var(--rosa-osc)}
+.avisos-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.aviso{padding:7px 0;border-top:1px solid rgba(0,0,0,.06);cursor:pointer;font-size:14px}
+.aviso .muted{font-size:13px}
+.aviso.cancelada b{color:#a4343a}
 .grupo-fecha{font-family:"Cormorant Garamond",serif;font-weight:700;font-size:20px;margin:18px 0 8px}
 .cap{display:inline-block}
 .cap::first-letter,.grupo-fecha::first-letter{text-transform:uppercase}
