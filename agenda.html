@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=57">
+<link rel="stylesheet" href="estilos.css?v=59">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=57"></script>
-<script src="nube.js?v=57"></script>
+<script src="comun.js?v=59"></script>
+<script src="nube.js?v=59"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -196,7 +196,10 @@ function marcar(id){
   guardarCitas(); render();
   if (nb){ const b = infoBono(nb.id); return toast(`Bono de ${b.total} sesiones activado · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`}`); }
   if (padrina) return toast(`Cita completada · ${padrina.nombre.split(" ")[0]} suma +${FIDELIDAD.amiga} puntos por invitarla`);
-  if (c.bono && bonos.some(b => b.id === c.bono)){ const b = infoBono(c.bono); toast(`Sesión descontada · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`} de ${b.total}`); }
+  if (c.bono && bonos.some(b => b.id === c.bono)){ const b = infoBono(c.bono);
+    // Última sesión de un bono que aún no consta como cobrado: recordarlo
+    if (b.quedan <= 0 && !b.bono.cobrado) return confirmar("Bono terminado sin cobrar", `${esc(c.nombre)} ha completado las ${b.total} sesiones de «${esc(b.bono.titulo)}» y el bono no consta como cobrado${b.bono.precio != null ? ` (${dinero(b.bono.precio)})` : ""}.`, "Ya está cobrado", () => cobrarBono(b.bono.id));
+    toast(`Sesión descontada · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`} de ${b.total}`); }
   else if (esPrimeraSesion(c)) toast(`¡Primera visita de ${c.nombre.split(" ")[0]}! Puedes pedirle una reseña ⭐`);
   else toast("Cita marcada como completada");
 }
@@ -245,6 +248,7 @@ function vProximas(){
   const prox = citas.filter(c => c.estado === "confirmada" && !esPasada(c)).sort(porFecha);
   const pend = citas.filter(c => c.estado === "pago" && !esPasada(c)).sort(porFecha);
   const activos = bonos.filter(bonoActivo).sort((a,b) => a.nombre.localeCompare(b.nombre));
+  const porCobrar = bonos.filter(b => !b.anulado && !b.cobrado && !bonoActivo(b));
   let html = "", ultima = "";
   prox.forEach(c => {
     if (c.fecha !== ultima){ html += `<div class="grupo-fecha">${fechaLarga(c.fecha)}</div>`; ultima = c.fecha; }
@@ -259,7 +263,11 @@ function vProximas(){
     ${html || `<div class="vacio"><div class="raton">${RATON(80)}</div><p>No hay citas próximas.</p></div>`}</div>
     <div class="sec"><h3>Bonos activos (${activos.length})</h3>
       ${activos.map(b => tarjetaBonoSalon(b)).join("")}
-      <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button></div>
+      <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button>
+      ${SERVICIOS.filter(s => s.sesiones).map(s => `<button class="btn sec2" style="margin-top:8px" onclick="abrirFormBono(null, null, '${s.id}')">+ Bono ${esc(s.base || s.nom).toLowerCase()} (clienta que ya empezó)</button>`).join("")}</div>
+    ${porCobrar.length ? `<div class="sec"><h3>Bonos terminados sin cobrar (${porCobrar.length})</h3>
+      <p class="muted" style="margin-top:-4px">Han hecho todas las sesiones y el bono no consta como cobrado.</p>
+      ${porCobrar.map(b => tarjetaBonoSalon(b)).join("")}</div>` : ""}
     <div class="sec"><h3>Precio de los bonos de tratamiento</h3>${cajaAjustesBono()}</div>`;
 }
 
@@ -310,10 +318,13 @@ function guardarAjusteBono(id){
 }
 function cobrarBono(id){ const b = bonos.find(x => x.id === id); b.cobrado = true; guardarBonos(); render(); toast("Bono marcado como cobrado"); }
 // Abrir el formulario: nuevo (opcionalmente para una clienta) o editar uno existente
-function abrirFormBono(id, cli){
-  const b = id && bonos.find(x => x.id === id);
-  formBono = b ? {...b, servicios:[...b.servicios], otro: b.otro ? {...b.otro} : null}
-               : {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:"", descripcion:"", servicios:[], otro:null, sesiones:5, precio:null, caduca:"", cobrado:true};
+// sid: bono de un tratamiento que se vende por sesiones (anticelulítico), ya rellenado (p. ej. clienta que lo pagó antes de la app)
+function abrirFormBono(id, cli, sid){
+  const b = id && bonos.find(x => x.id === id), s = sid && serv(sid);
+  formBono = b ? {...b, servicios:[...b.servicios], otro: b.otro ? {...b.otro} : null, previas: b.previas || 0}
+           : s ? {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:`Bono ${s.sesiones} sesiones · ${s.base || s.nom}`, descripcion:"",
+                  servicios:[s.id], otro:null, sesiones:s.sesiones, previas:0, precio:s.precio, caduca:"", cobrado:true}
+               : {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:"", descripcion:"", servicios:[], otro:null, sesiones:5, previas:0, precio:null, caduca:"", cobrado:true};
   ir("bono");
 }
 function vBono(){
@@ -341,6 +352,9 @@ function vBono(){
       <div class="campo" style="flex:1"><label for="b-ses">Nº de sesiones</label><input id="b-ses" type="number" inputmode="numeric" min="1" max="99" value="${f.sesiones}" onchange="leerBono();render()"></div>
       <div class="campo" style="flex:1"><label for="b-pre">Precio total (€)</label><input id="b-pre" type="number" inputmode="decimal" min="0" step="0.5" value="${f.precio ?? ""}"></div>
     </div>
+    <div class="campo"><label for="b-prev">Sesiones ya hechas antes de la app</label>
+      <input id="b-prev" type="number" inputmode="numeric" min="0" max="99" value="${f.previas || 0}">
+      <small class="muted" style="display:block;margin-top:4px;font-size:12px">Si empezó el bono antes de usar la app, pon aquí las sesiones que ya ha hecho. Las que se completen en la agenda se cuentan solas.${editando ? ` Ahora mismo: ${infoBono(f.id).usadas} hechas de ${infoBono(f.id).total}.` : ""}</small></div>
     ${(() => { // Precio sugerido con el descuento por volumen (si el bono es de un solo servicio con precio fijo)
       const s = f.servicios.length === 1 && !f.otro && serv(f.servicios[0]);
       if (!admiteBono(s) || f.sesiones < 1) return "";
@@ -365,6 +379,7 @@ function leerBono(){
   f.sesiones = parseInt($("#b-ses").value, 10) || 0;
   f.precio = $("#b-pre").value === "" ? null : parseFloat($("#b-pre").value);
   f.caduca = $("#b-cad").value || null; f.cobrado = $("#b-cob").checked;
+  f.previas = Math.max(0, parseInt($("#b-prev").value, 10) || 0);
   // Si elige una clienta conocida, rellenar su teléfono y email
   const cli = clientas().find(x => x.nombre === f.nombre);
   if (cli && !f.tel){ f.tel = cli.tel; f.email = f.email || cli.email || ""; }
@@ -378,8 +393,9 @@ function guardarBono(){
   if (!f.servicios.length && !f.otro) return err("Elige al menos un servicio que incluya el bono.");
   if (f.otro && f.otro.nom.length < 2) return err("Escribe el nombre del otro tratamiento.");
   if (f.sesiones < 1) return err("Indica cuántas sesiones tiene.");
+  if (f.previas > f.sesiones) return err("Las sesiones ya hechas no pueden ser más que las del bono.");
   if (f.id){
-    const b = bonos.find(x => x.id === f.id), usadas = infoBono(f.id).usadas;
+    const b = bonos.find(x => x.id === f.id), usadas = infoBono(f.id).usadas - (b.previas || 0) + f.previas;
     if (f.sesiones < usadas) return err(`Ya ha gastado ${usadas} sesiones: el bono no puede tener menos.`);
     Object.assign(b, f); toast("Bono actualizado");
   } else {

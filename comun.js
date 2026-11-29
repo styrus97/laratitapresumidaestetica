@@ -546,7 +546,7 @@ const compartenCarril = (a, b) => a.some(x => b.includes(x));
 const compartirCita = c => (serv(c.servicio).capacidad || 1) > 1 && !(c.extras && c.extras.length) ? {servicio: c.servicio, personas: personasCita(c)} : null;
 const nombreCita = c => serviciosCita(c).map(id => serv(id).nom).join(" + ") + (personasCita(c) > 1 ? ` (${personasCita(c)} personas)` : "");
 const sumaPrecios = (ids, personas = 1) => ids.some(id => serv(id).precio == null) ? null : Math.round(ids.reduce((t, id, i) => t + serv(id).precio * (i === 0 ? personas : 1), 0) * 100) / 100;
-// Sesión ya pagada con un bono (la primera cita de un bono de tratamiento, la que lo crea, sí se cobra)
+// Sesión ya pagada con un bono. La primera cita de un bono de tratamiento (la que lo crea) es la que cobra el bono entero.
 const sesionDeBono = c => !!(c.bono && !c.promo && c.bono !== c.id);
 // precioBono: precio del bono (por persona) guardado al pedir la cita, por si Rocío lo cambia después
 const precioBase = c => {
@@ -572,7 +572,8 @@ function infoBono(id){
   const bono = bonos.find(b => b.id === id);
   const ses = citas.filter(c => c.bono === id && c.estado !== "cancelada" && c.estado !== "pago").sort(porFecha);
   const total = bono.sesiones;
-  const usadas = ses.filter(c => c.estado === "completada").length;
+  // previas: sesiones que hizo antes de tener la app (las apunta Rocío al crear o editar el bono)
+  const usadas = (bono.previas || 0) + ses.filter(c => c.estado === "completada").length;
   const reservadas = ses.filter(c => c.estado === "confirmada").length;
   const caducado = !!(bono.caduca && bono.caduca < hoyClave());
   return {bono, ses, total, usadas, reservadas, quedan: total - usadas, caducado,
@@ -583,7 +584,7 @@ const bonosDe = tel => bonos.filter(b => mismoTel(b.tel, tel) && bonoActivo(b));
 const puntosBono = b => `<div class="sesiones">${Array.from({length:b.total}, (_,i) => `<span class="${i < b.usadas ? "usada" : ""}"></span>`).join("")}</div>`;
 function lineaBono(c){
   if (!c.bono || !bonos.find(b => b.id === c.bono)) return "";
-  const b = infoBono(c.bono), n = b.ses.indexOf(b.ses.find(x => x.id === c.id)) + 1;
+  const b = infoBono(c.bono), i = b.ses.indexOf(b.ses.find(x => x.id === c.id)), n = i < 0 ? 0 : (b.bono.previas || 0) + i + 1;
   return `<div class="muted" style="margin-top:2px">🎟️ ${esc(b.bono.titulo)}: sesión ${n || "–"} de ${b.total} · ${b.quedan === 1 ? "queda 1" : "quedan " + b.quedan}</div>`;
 }
 // Crea el bono de una promo con sesiones cuando se cobra (la primera cita es la sesión 1)
@@ -594,11 +595,15 @@ function bonoDePromo(c){
   c.bono = c.id; guardarBonos();
 }
 /* Tratamientos que se venden como bono (anticelulítico): al completar la primera cita se crea el bono
-   con las sesiones que tenía al pedirla. Las siguientes se reservan desde el bono y se van descontando. */
+   con las sesiones que tenía al pedirla. Las siguientes se reservan desde el bono y se van descontando.
+   El bono entero se paga en la primera sesión. */
 function bonoDeServicio(c){
   const s = serv(c.servicio);
   if (!s.sesiones || c.bono || c.promo || bonos.some(b => b.id === c.id)) return null;
-  const n = c.bonoSes || s.sesiones, precio = precioCita(c);
+  // Si ya tiene un bono abierto de este tratamiento (p. ej. uno que empezó antes de la app), la cita va a ese bono
+  const ya = bonosDe(c.tel).find(b => serviciosBono(b).includes(c.servicio));
+  if (ya){ c.bono = ya.id; delete c.bonoSes; delete c.precioBono; return null; }
+  const n = c.bonoSes || s.sesiones, precio = conDescuento(precioBase(c), c.descuento);
   const b = {id:c.id, tel:c.tel, nombre:c.nombre, email:c.email||"", titulo:`Bono ${n} sesiones · ${s.base || s.nom}`,
     descripcion:"", servicios:[c.servicio], sesiones:n, precio, caduca:null, cobrado:!!c.pagada, creado:hoyClave(), origen:"servicio"};
   if (personasCita(c) > 1){ b.personas = personasCita(c); if (c.acompanante) b.acompanante = c.acompanante; }

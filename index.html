@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=57">
+<link rel="stylesheet" href="estilos.css?v=59">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=57"></script>
-<script src="nube.js?v=57"></script>
-<script src="juego.js?v=57"></script>
-<script src="vuelo.js?v=57"></script>
+<script src="comun.js?v=59"></script>
+<script src="nube.js?v=59"></script>
+<script src="juego.js?v=59"></script>
+<script src="vuelo.js?v=59"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -210,7 +210,7 @@ function avisoBonoServicio(r, s){
     <p class="muted" style="margin:2px 0 10px;font-size:13px">Te quedan ${b.quedan} de ${b.total} sesiones. Reserva con tu bono para que no se te cobre otra vez.</p>
     <button class="btn-sm" onclick="reservarSesion('${suyo.id}')">Reservar con mi bono</button></div>`; }
   return `<div class="oferta-bono"><b>🎟️ Bono de ${s.sesiones} sesiones · ${dinero(s.precio)}${personasReserva(r) > 1 ? " por persona" : ""}</b>
-    <p class="muted" style="margin:2px 0 0;font-size:13px">Esta cita es la primera sesión. Cuando vengas, se activa tu bono y reservas las demás desde "Mis citas", donde verás cuántas te quedan.</p></div>`;
+    <p class="muted" style="margin:2px 0 0;font-size:13px">Esta cita es la primera sesión. Cuando vengas, se activa tu bono y reservas las demás desde "Mis citas", donde verás cuántas te quedan. <b>El bono se paga entero en esta primera sesión.</b></p></div>`;
 }
 // Caja con los datos para hacer el Bizum
 function cajaBizum(c){
@@ -425,6 +425,7 @@ function vReservar(){
       ${r.bono ? `<p class="muted" style="text-align:center">Esta sesión ya está pagada con tu bono. Se descuenta cuando vengas al salón.</p>`
       : r.promo
         ? `<p class="muted" style="text-align:center">${r.promo.volumen ? "Los bonos" : "Las promociones"} se pagan <b style="color:var(--ciruela)">por adelantado por Bizum</b>. Tu cita quedará confirmada cuando reciba el pago. Hasta entonces la hora no queda reservada.</p>`
+        : s.sesiones ? `<p class="muted" style="text-align:center">Es la primera sesión de tu bono de ${s.sesiones}. <b style="color:var(--ciruela)">El bono se paga entero en el salón el día de esta primera sesión.</b> Las demás ya no se pagan. Si necesitas cancelar, hazlo desde "Mis citas".</p>`
         : `<p class="muted" style="text-align:center">El pago se realiza en el salón. Si necesitas cancelar, hazlo desde "Mis citas".</p>`}
     </div>`;
     boton = `<button class="btn" onclick="avisoPreparacion()">${r.promo ? "Solicitar cita y pagar" : "Confirmar cita"}</button>`;
