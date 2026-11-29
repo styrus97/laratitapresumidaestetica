@@ -57,7 +57,8 @@ const SERVICIOS = [
   {id:"cera-ingles", cat:"Depilación con cera", ico:"cera-ingles",   nom:"Ingles con cera",         dur:15, precio:15},
   {id:"cera-piernas",cat:"Depilación con cera", ico:"cera-piernas",  nom:"Piernas con cera",        dur:30, precio:30},
   // Corporal
-  {id:"celu",    cat:"Corporal", ico:"corporal", nom:"Anticelulitis y reafirmante · bono 8 sesiones", dur:60, precio:150, sinBono:true, personasMax:2, capacidad:2},
+  // sesiones: es un bono. Rocío cambia el precio y el nº de sesiones desde la Agenda (Próximas → Bono anticelulítico)
+  {id:"celu",    cat:"Corporal", ico:"corporal", nom:"Anticelulitis y reafirmante · bono 8 sesiones", base:"Anticelulitis y reafirmante", dur:60, precio:150, sesiones:8, sinBono:true, personasMax:2, capacidad:2},
   // Facial
   {id:"fac-exo",  cat:"Facial", ico:"facial", nom:"Exosomas",                        dur:60, precio:38},
   {id:"fac-rf",   cat:"Facial", ico:"facial", nom:"Radiofrecuencia facial",          dur:45, precio:38},
@@ -73,6 +74,9 @@ const SERVICIOS = [
   // Manicura
   {id:"mani-semi", cat:"Manicura", ico:"manicura", nom:"Esmaltado semipermanente", dur:45, precio:18},
   {id:"mani-niv",  cat:"Manicura", ico:"manicura", nom:"Esmaltado con nivelación", dur:60, precio:25},
+  // Pedicura
+  {id:"ped-comp",  cat:"Pedicura", ico:"manicura", nom:"Pedicura completa", dur:45, precio:25},
+  {id:"ped-spa",   cat:"Pedicura", ico:"manicura", nom:"Pedicura spa",      dur:45, precio:25},
   // Solárium
   // aparte: máquina propia → no ocupa la cabina de los demás tratamientos, solo choca con otras sesiones de solárium
   {id:"solar",   cat:"Solárium", ico:"solarium", nom:"Sesión de solárium", dur:15, precio:6, aparte:"solarium"},
@@ -97,6 +101,8 @@ const PREP = {
           "Si llevas lentillas, trae la funda: es mejor quitárselas durante la sesión."],
   mani:  ["Si llevas esmalte semipermanente de otro sitio, avísame en las notas para reservar tiempo de retirada.",
           "No cortes ni empujes las cutículas los días antes: de eso me encargo yo."],
+  pedi:  ["Si llevas esmalte semipermanente en los pies, avísame en las notas para reservar tiempo de retirada.",
+          "Ven con calzado abierto o cómodo para no estropear el esmaltado al salir."],
   solar: ["Ven con la piel limpia, sin cremas, perfume ni maquillaje.",
           "Te doy gafas protectoras: úsalas siempre durante la sesión.",
           "Solo para mayores de 18 años. Avísame si tomas medicación fotosensibilizante."],
@@ -129,6 +135,8 @@ const INFO_SERV = {
   "pest-vol": {info:"Extensión de pestañas de volumen: varias extensiones finas en cada pestaña, para una mirada más intensa.", repite:"Relleno cada 2–3 semanas.", prep:PREP.pest},
   "mani-semi":{info:"Esmaltado semipermanente: color con brillo que dura sin desconcharse.", repite:"Dura unas 2–3 semanas.", prep:PREP.mani},
   "mani-niv": {info:"Esmaltado con nivelación: una capa que refuerza y alisa la uña antes del color. Ideal para uñas finas o que se rompen.", repite:"Dura unas 3 semanas.", prep:PREP.mani},
+  "ped-comp": {info:"Pedicura completa: corte y limado de uñas, cuidado de cutículas, eliminación de durezas e hidratación de los pies.", repite:"Cada 4–6 semanas.", prep:PREP.pedi},
+  "ped-spa":  {info:"Pedicura spa: baño relajante de pies, exfoliación, mascarilla y masaje, además del cuidado de las uñas.", repite:"Cada 4–6 semanas, o cuando te apetezca mimarte.", prep:PREP.pedi},
   "solar":    {info:"Sesión de bronceado en solárium para un tono dorado uniforme.", repite:"Deja al menos 48 h entre sesiones.", prep:PREP.solar},
 };
 const infoServ = id => INFO_SERV[id] || null;
@@ -538,7 +546,16 @@ const compartenCarril = (a, b) => a.some(x => b.includes(x));
 const compartirCita = c => (serv(c.servicio).capacidad || 1) > 1 && !(c.extras && c.extras.length) ? {servicio: c.servicio, personas: personasCita(c)} : null;
 const nombreCita = c => serviciosCita(c).map(id => serv(id).nom).join(" + ") + (personasCita(c) > 1 ? ` (${personasCita(c)} personas)` : "");
 const sumaPrecios = (ids, personas = 1) => ids.some(id => serv(id).precio == null) ? null : Math.round(ids.reduce((t, id, i) => t + serv(id).precio * (i === 0 ? personas : 1), 0) * 100) / 100;
-const precioCita = c => c.bono && !c.promo ? 0 : conVale(conDescuento(c.promo && c.promo.precio != null ? c.promo.precio : sumaPrecios(serviciosCita(c), personasCita(c)), c.descuento), c.vale);
+// Sesión ya pagada con un bono (la primera cita de un bono de tratamiento, la que lo crea, sí se cobra)
+const sesionDeBono = c => !!(c.bono && !c.promo && c.bono !== c.id);
+// precioBono: precio del bono (por persona) guardado al pedir la cita, por si Rocío lo cambia después
+const precioBase = c => {
+  if (c.promo && c.promo.precio != null) return c.promo.precio;
+  if (c.precioBono == null) return sumaPrecios(serviciosCita(c), personasCita(c));
+  const ex = sumaPrecios((c.extras || []).map(e => e.servicio));
+  return ex == null ? null : Math.round((c.precioBono * personasCita(c) + ex) * 100) / 100;
+};
+const precioCita = c => sesionDeBono(c) ? 0 : conVale(conDescuento(precioBase(c), c.descuento), c.vale);
 
 /* ---------- Bonos de sesiones ----------
    Los crea la esteticista desde la Agenda (con su título, descripción, servicios incluidos, nº de sesiones,
@@ -576,6 +593,32 @@ function bonoDePromo(c){
     servicios:[c.servicio], sesiones:c.promo.sesiones, precio:c.promo.precio, caduca:null, cobrado:true, creado:hoyClave(), origen:"promo"});
   c.bono = c.id; guardarBonos();
 }
+/* Tratamientos que se venden como bono (anticelulítico): al completar la primera cita se crea el bono
+   con las sesiones que tenía al pedirla. Las siguientes se reservan desde el bono y se van descontando. */
+function bonoDeServicio(c){
+  const s = serv(c.servicio);
+  if (!s.sesiones || c.bono || c.promo || bonos.some(b => b.id === c.id)) return null;
+  const n = c.bonoSes || s.sesiones, precio = precioCita(c);
+  const b = {id:c.id, tel:c.tel, nombre:c.nombre, email:c.email||"", titulo:`Bono ${n} sesiones · ${s.base || s.nom}`,
+    descripcion:"", servicios:[c.servicio], sesiones:n, precio, caduca:null, cobrado:!!c.pagada, creado:hoyClave(), origen:"servicio"};
+  if (personasCita(c) > 1){ b.personas = personasCita(c); if (c.acompanante) b.acompanante = c.acompanante; }
+  bonos.push(b); c.bono = c.id; guardarBonos();
+  return b;
+}
+/* ---------- Ajustes que cambia Rocío desde la Agenda (se guardan en la nube y los ven todas) ---------- */
+let AJUSTES = store.get("ajustes", {});   // {celu:{precio, sesiones}}
+function aplicarAjustes(){
+  const s = SERVICIOS.find(x => x.id === "celu"), a = AJUSTES.celu || {};
+  if (s){
+    s.def = s.def || {precio: s.precio, sesiones: s.sesiones};   // valores de fábrica
+    s.precio = a.precio != null ? a.precio : s.def.precio;
+    s.sesiones = a.sesiones || s.def.sesiones;
+    s.nom = `${s.base} · bono ${s.sesiones} sesiones`;
+    if (INFO_SERV.celu) INFO_SERV.celu.repite = `Bono de ${s.sesiones} sesiones, mejor 1–2 por semana para notar el resultado. La app te va contando las que te quedan.`;
+  }
+}
+aplicarAjustes();
+function nuevosAjustes(a){ AJUSTES = a || {}; store.set("ajustes", AJUSTES); aplicarAjustes(); }
 const conceptoBizum = c => `${c.promo && c.promo.volumen ? "Bono" : "Promo"} ${c.nombre.split(" ")[0]} ${c.fecha.slice(8)}/${c.fecha.slice(5,7)} ${c.hora}`;
 const ahoraMin = () => { const d = new Date(); return d.getHours()*60 + d.getMinutes(); };
 const hoyClave = () => claveFecha(new Date());
@@ -666,7 +709,7 @@ function tarjetaCita(c, acciones, verCliente){
     <div class="cuerpo">
       <div class="t">${esc(s.nom)}${personasCita(c) > 1 ? ` <span class="muted">· 👥 ${personasCita(c)} personas</span>` : ""} ${etiquetaEstado(c)}</div>
       ${(c.extras || []).map(e => `<div class="extra-cita">➕ ${esc(serv(e.servicio).nom)}${e.zona ? ` <span class="muted">· 📍 ${esc(e.zona)}</span>` : ""}</div>`).join("")}
-      <div class="muted">${c.hora} – ${aHora(aMin(c.hora)+durCita(c))}${c.extras && c.extras.length ? ` (${durTxt(durCita(c))})` : ""} · ${c.bono && !c.promo ? "incluida en el bono" : dinero(precioCita(c))}</div>
+      <div class="muted">${c.hora} – ${aHora(aMin(c.hora)+durCita(c))}${c.extras && c.extras.length ? ` (${durTxt(durCita(c))})` : ""} · ${sesionDeBono(c) ? "incluida en el bono" : dinero(precioCita(c))}</div>
       ${c.promo && !c.bono ? `<div class="muted" style="margin-top:2px">🏷️ ${esc(c.promo.titulo)}</div>` : ""}
       ${c.zona ? `<div class="zona-cita">📍 ${esc(c.zona)}</div>` : ""}
       ${lineaBono(c)}

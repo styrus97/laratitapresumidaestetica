@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=56">
+<link rel="stylesheet" href="estilos.css?v=57">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=56"></script>
-<script src="nube.js?v=56"></script>
+<script src="comun.js?v=57"></script>
+<script src="nube.js?v=57"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -192,7 +192,9 @@ function marcar(id){
     "Sí, completada y pagada", () => { c.pagada = true; marcar(id); });
   c.estado = "completada"; c.pagada = true;
   if (clubActivo(c.tel)) c.dobles = true;   // ventaja del Club (con la cuota al día): puntos dobles
+  const nb = bonoDeServicio(c);             // anticelulítico: la primera sesión activa el bono
   guardarCitas(); render();
+  if (nb){ const b = infoBono(nb.id); return toast(`Bono de ${b.total} sesiones activado · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`}`); }
   if (padrina) return toast(`Cita completada · ${padrina.nombre.split(" ")[0]} suma +${FIDELIDAD.amiga} puntos por invitarla`);
   if (c.bono && bonos.some(b => b.id === c.bono)){ const b = infoBono(c.bono); toast(`Sesión descontada · ${b.quedan === 1 ? "le queda 1" : `le quedan ${b.quedan}`} de ${b.total}`); }
   else if (esPrimeraSesion(c)) toast(`¡Primera visita de ${c.nombre.split(" ")[0]}! Puedes pedirle una reseña ⭐`);
@@ -257,7 +259,8 @@ function vProximas(){
     ${html || `<div class="vacio"><div class="raton">${RATON(80)}</div><p>No hay citas próximas.</p></div>`}</div>
     <div class="sec"><h3>Bonos activos (${activos.length})</h3>
       ${activos.map(b => tarjetaBonoSalon(b)).join("")}
-      <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button></div>`;
+      <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button></div>
+    <div class="sec"><h3>Precio de los bonos de tratamiento</h3>${cajaAjustesBono()}</div>`;
 }
 
 /* ---------- Bonos ---------- */
@@ -283,7 +286,27 @@ function tarjetaBonoSalon(bono){
 }
 function reservarSesionSalon(id){
   const b = bonos.find(x => x.id === id);
-  nueva = {servicio:serviciosBono(b)[0], fecha:hoyClave(), nombre:b.nombre, tel:b.tel, email:b.email, bono:id}; ir("nueva");
+  nueva = {servicio:serviciosBono(b)[0], fecha:hoyClave(), nombre:b.nombre, tel:b.tel, email:b.email, bono:id, ...(b.personas > 1 ? {personas:b.personas} : {})}; ir("nueva");
+}
+/* ---------- Bonos de tratamiento (anticelulítico): precio y nº de sesiones que ven las clientas ---------- */
+function cajaAjustesBono(){
+  return SERVICIOS.filter(s => s.sesiones).map(s => `<div class="card">
+    <b>⚙️ ${esc(s.base || s.nom)}</b>
+    <p class="muted" style="margin:2px 0 10px;font-size:13px">Lo que ven las clientas al pedir cita. Los bonos que ya tienen no cambian.</p>
+    <div style="display:flex;gap:10px">
+      <div class="campo" style="flex:1;margin:0"><label for="aj-p-${s.id}">Precio (€)</label><input id="aj-p-${s.id}" type="number" inputmode="decimal" min="0" step="0.5" value="${s.precio}"></div>
+      <div class="campo" style="flex:1;margin:0"><label for="aj-s-${s.id}">Nº de sesiones</label><input id="aj-s-${s.id}" type="number" inputmode="numeric" min="1" max="99" value="${s.sesiones}"></div>
+    </div>
+    <button class="btn-sm ok" style="margin-top:10px" onclick="guardarAjusteBono('${s.id}')">Guardar</button>
+  </div>`).join("");
+}
+function guardarAjusteBono(id){
+  const precio = parseFloat(String($("#aj-p-" + id).value).replace(",", ".")), sesiones = parseInt($("#aj-s-" + id).value, 10);
+  if (!(precio >= 0)) return toast("Escribe un precio válido");
+  if (!(sesiones >= 1 && sesiones <= 99)) return toast("Escribe un nº de sesiones entre 1 y 99");
+  nuevosAjustes({...AJUSTES, [id]: {precio: Math.round(precio * 100) / 100, sesiones}});
+  Nube.guardarAjustes(AJUSTES).then(ok => toast(ok ? `Guardado: bono de ${sesiones} sesiones por ${dinero(precio)}` : "Guardado en este móvil. No se ha podido subir a la nube"));
+  render();
 }
 function cobrarBono(id){ const b = bonos.find(x => x.id === id); b.cobrado = true; guardarBonos(); render(); toast("Bono marcado como cobrado"); }
 // Abrir el formulario: nuevo (opcionalmente para una clienta) o editar uno existente
@@ -658,6 +681,7 @@ function guardarNueva(){
   // Sesión de un bono (si no se ha cambiado el servicio)
   const bn = n.bono && bonos.find(b => b.id === n.bono);
   if (bn && serviciosBono(bn).includes(n.servicio) && infoBono(n.bono).porReservar > 0) nc.bono = n.bono;
+  else if (sv.sesiones && !(n.extras||[]).length){ nc.bonoSes = sv.sesiones; nc.precioBono = sv.precio; }   // primera sesión de un bono de tratamiento
   const guardar = () => { citas.push(nc); guardarCitas(); diaSel = n.fecha; nueva = null; toast("Cita guardada"); ir("dia"); };
   if (n.fuera) nc.fueraHorario = true;
   // Si coincide con otra cita, Rocío decide si la guarda igualmente (solo desde la agenda)

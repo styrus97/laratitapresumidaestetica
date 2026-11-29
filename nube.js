@@ -96,6 +96,21 @@ const Nube = (() => {
     repintar();
   }
 
+  /* ---------- Ajustes del salón (precio y sesiones del bono anticelulítico): los cambia Rocío, los leen todas ---------- */
+  function escucharAjustes(){
+    const un = db.collection("ajustes").doc("salon").onSnapshot(d => {
+      if (!d.exists || typeof nuevosAjustes !== "function") return;
+      const a = d.data(); if (igual(a, AJUSTES)) return;
+      nuevosAjustes(a); repintar();
+    }, err => console.warn("Nube: ajustes", err.code || err));
+    quitar.push(un);
+  }
+  async function guardarAjustes(a){
+    if (!activa || modo !== "rocio") return false;
+    try { await db.collection("ajustes").doc("salon").set(JSON.parse(JSON.stringify(a))); return true; }
+    catch (e){ console.warn("Nube: ajustes", e.code || e); return false; }
+  }
+
   /* ---------- Subir cambios ---------- */
   async function asegurarPerfil(){
     const t = typeof perfil !== "undefined" ? tel9(perfil.tel) : "";
@@ -164,6 +179,7 @@ const Nube = (() => {
     quitar.forEach(f => f()); quitar = []; Object.keys(fuentes).forEach(k => delete fuentes[k]);
     escuchar("ocupacion", db.collection("ocupacion").where("fecha", ">=", hoyClave()), "ocupacion");
     escuchar("aprobadas-publicaciones", db.collection("publicaciones").where("estado", "==", "aprobada"), "publicaciones");
+    escucharAjustes();
     telActivo = tel9(perfil.tel);
     if (!telActivo) return;
     asegurarPerfil().then(() => {
@@ -176,6 +192,7 @@ const Nube = (() => {
   function conectarRocio(){
     quitar.forEach(f => f()); quitar = []; Object.keys(fuentes).forEach(k => delete fuentes[k]);
     COLS.forEach(c => escuchar("todo-" + c, db.collection(c), c));
+    escucharAjustes();
   }
   // La clienta acaba de poner (o cambiar) su teléfono: empezar a escuchar sus datos
   function telefonoCambiado(){ if (modo === "clienta" && tel9(perfil.tel) !== telActivo) conectarClienta(); }
@@ -216,6 +233,6 @@ const Nube = (() => {
     Object.entries(p).forEach(([c, l]) => { set(c, [...get(c), ...l]); subir(c); });
     COLS.forEach(c => store.set(c + "_antes_nube", []));
   }
-  return {activa, iniciar, subir, telefonoCambiado, entrarRocio, salir, pendientesLocales, subirLocales, ROCIO,
+  return {activa, iniciar, subir, telefonoCambiado, guardarAjustes, entrarRocio, salir, pendientesLocales, subirLocales, ROCIO,
     get modo(){ return modo; }, get conectada(){ return !!modo; }};
 })();

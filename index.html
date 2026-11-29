@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=56">
+<link rel="stylesheet" href="estilos.css?v=57">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=56"></script>
-<script src="nube.js?v=56"></script>
-<script src="juego.js?v=56"></script>
-<script src="vuelo.js?v=56"></script>
+<script src="comun.js?v=57"></script>
+<script src="nube.js?v=57"></script>
+<script src="juego.js?v=57"></script>
+<script src="vuelo.js?v=57"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -196,9 +196,22 @@ function tarjetaBono(bono){
                         : `<span class="muted" style="font-size:13px">Ya tienes reservadas todas tus sesiones.</span>`}
   </div>`;
 }
-function reservarSesion(id){ const s = serviciosBono(bonos.find(b => b.id === id));
+function reservarSesion(id){ const b = bonos.find(x => x.id === id), s = serviciosBono(b);
   // Si el bono incluye un solo servicio se salta la elección; si incluye varios, elige cuál
-  reserva = {paso: s.length === 1 ? 2 : 1, cat:"Todos", servicio: s.length === 1 ? s[0] : null, bono:id}; ir("reservar"); }
+  reserva = {paso: s.length === 1 ? 2 : 1, cat:"Todos", servicio: s.length === 1 ? s[0] : null, bono:id};
+  if (b.personas > 1){ reserva.personas = b.personas; if (b.acompanante) reserva.acompanante = b.acompanante; }   // bono para dos: cada sesión, las dos
+  ir("reservar"); }
+// Tratamiento que se vende como bono (anticelulítico): aviso de cómo funciona o, si ya tiene uno, reservar con él
+function avisoBonoServicio(r, s){
+  if (!s.sesiones || r.bono) return "";
+  const suyo = (r.tel || perfil.tel) && bonosDe(r.tel || perfil.tel).find(b => serviciosBono(b).includes(s.id) && infoBono(b.id).porReservar > 0);
+  if (suyo){ const b = infoBono(suyo.id); return `<div class="oferta-bono">
+    <b>🎟️ Ya tienes un bono de este tratamiento</b>
+    <p class="muted" style="margin:2px 0 10px;font-size:13px">Te quedan ${b.quedan} de ${b.total} sesiones. Reserva con tu bono para que no se te cobre otra vez.</p>
+    <button class="btn-sm" onclick="reservarSesion('${suyo.id}')">Reservar con mi bono</button></div>`; }
+  return `<div class="oferta-bono"><b>🎟️ Bono de ${s.sesiones} sesiones · ${dinero(s.precio)}${personasReserva(r) > 1 ? " por persona" : ""}</b>
+    <p class="muted" style="margin:2px 0 0;font-size:13px">Esta cita es la primera sesión. Cuando vengas, se activa tu bono y reservas las demás desde "Mis citas", donde verás cuántas te quedan.</p></div>`;
+}
 // Caja con los datos para hacer el Bizum
 function cajaBizum(c){
   return `<div class="bizum">
@@ -356,6 +369,7 @@ function vReservar(){
       ${bloqueExtras(r)}
       ${(r.extras || []).map(id => selectorZonaExtra(r, serv(id))).join("")}
       ${hayExtras ? "" : ofertaBono(r, s)}
+      ${avisoBonoServicio(r, s)}
       <h3 style="margin-top:8px">Fecha</h3>
       <div class="dias">${dias.map(x => `<button class="dia ${x.k===r.fecha?"on":""}" ${x.hay?"":"disabled"} onclick="reserva.fecha='${x.k}';reserva.hora=null;render()">
           <div class="ds">${diaCorto(x.d)}</div><div class="dn">${x.d.getDate()}</div><div class="dm">${mesCorto(x.d)}</div></button>`).join("")}</div>
@@ -506,6 +520,7 @@ function confirmarReserva(){
   const V = valeReserva(r);
   if (V){ c.valeId = V.id; c.vale = V.vale; }
   if (r.prepAceptada) c.prepAceptada = true;
+  if (s.sesiones && !r.bono && !r.promo){ c.bonoSes = s.sesiones; c.precioBono = s.precio; }   // primera sesión de un bono de tratamiento
   if (r.bono){
     if (!infoBono(r.bono).porReservar){ toast("Ya tienes reservadas todas las sesiones del bono."); reserva = null; return ir("miscitas"); }
     c.bono = r.bono;
@@ -520,7 +535,7 @@ function enviarWhats(id){
 }
 
 // Nivel del minijuego que corresponde a un servicio (el día de la cita se abre directamente ese)
-const nivelJuego = sid => ({"Depilación láser":"laser", "Depilación con cera":"laser", "Facial":"facial", "Manicura":"mani",
+const nivelJuego = sid => ({"Depilación láser":"laser", "Depilación con cera":"laser", "Facial":"facial", "Manicura":"mani", "Pedicura":"mani",
   "Pestañas":"pest", "Solárium":"solar", "Corporal":"corporal"})[serv(sid)?.cat] || "";
 
 /* ---------- Cumpleaños de las socias del Club: felicitación + regalo del 30 % ---------- */
