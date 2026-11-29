@@ -844,12 +844,30 @@ function anadirCalendario(id){
   toast("Ábrelo para guardarla en tu calendario");
 }
 
+/* ---------- Avisos al móvil de Rocío con la app ntfy (aunque tenga la agenda cerrada) ----------
+   Rocío instala la app "ntfy" y se suscribe al tema NTFY_TEMA. El tema se ve en el código,
+   así que el aviso NUNCA lleva nombres ni teléfonos: solo tratamiento, día y hora. */
+const NTFY_TEMA = "ratita-avisos-2d7t5j96lbizkw";
+function avisarRocio(tipo, c){
+  if (!NTFY_TEMA || typeof alAvisoCita === "function") return;   // desde la agenda no hace falta avisarse a sí misma
+  const cuando = `${fechaLarga(c.fecha)} a las ${c.hora}`;
+  const msg = tipo === "cancelada"
+    ? {title: "❌ Cita cancelada", message: `${nombreCita(c)} · ${cuando}`, tags: ["x"]}
+    : c.estado === "pago"
+      ? {title: "💸 Nueva solicitud (pendiente de Bizum)", message: `${nombreCita(c)} · ${cuando}`, tags: ["moneybag"]}
+      : {title: "📅 Nueva cita", message: `${nombreCita(c)} · ${cuando}`, tags: ["calendar"]};
+  try {
+    fetch("https://ntfy.sh/", {method: "POST", keepalive: true,
+      body: JSON.stringify({topic: NTFY_TEMA, ...msg, priority: 4, click: new URL("agenda.html", location.href).href})}).catch(() => {});
+  } catch(e){}
+}
 function cancelarCita(id){
   const c = citas.find(x => x.id === id), s = serv(c.servicio);
   confirmar("¿Cancelar esta cita?", `${esc(nombreCita(c))} · ${fechaLarga(c.fecha)} a las ${c.hora}`, "Sí, cancelar", () => {
     c.estado = "cancelada";
     if (typeof alAvisoCita === "function") c.canceladaPor = "salon";   // desde la agenda (la clienta solo puede cambiar el estado)
     guardarCitas(); render(); toast("Cita cancelada");
+    avisarRocio("cancelada", c);
   });
 }
 
