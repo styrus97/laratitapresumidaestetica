@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=62">
+<link rel="stylesheet" href="estilos.css?v=63">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=62"></script>
-<script src="nube.js?v=62"></script>
+<script src="comun.js?v=63"></script>
+<script src="nube.js?v=63"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -153,6 +153,11 @@ function salir(){ abierta = false; if (conNube) Nube.salir(); try{ sessionStorag
 function accionesSalon(c){
   const wa = `https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(`¡Hola ${c.nombre}! Te recuerdo tu cita en ${SALON.nombre}: ${nombreCita(c)}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`)}`;
   let b = botonesDeuda("cita", c.id, ["confirmada", "completada"].includes(c.estado) && precioCita(c) > 0);
+  // Bono de la cita: si ya existe, se edita el bono; si aún no (primera sesión sin completar o promo sin cobrar), se editan sus datos en la cita
+  if (c.estado !== "cancelada"){
+    if (c.bono && bonos.some(x => x.id === c.bono)) b += `<button class="btn-sm" onclick="abrirFormBono('${c.bono}')">🎟️ Editar bono</button>`;
+    else if (bonoPendiente(c)) b += `<button class="btn-sm" onclick="editarBonoCita('${c.id}')">🎟️ Editar bono</button>`;
+  }
   if (c.estado === "pago" && !esPasada(c)) b += `<button class="btn-sm ok" onclick="pagoRecibido('${c.id}')">Pago recibido</button>
       <button class="btn-sm gris" onclick="rechazar('${c.id}')">Rechazar</button>`;
   if (c.estado === "confirmada") b += `<button class="btn-sm ok" onclick="marcar('${c.id}')">Completada</button>
@@ -271,6 +276,45 @@ function vProximas(){
       <p class="muted" style="margin-top:-4px">Han hecho todas las sesiones y el bono no consta como cobrado.</p>
       ${porCobrar.map(b => tarjetaBonoSalon(b)).join("")}</div>` : ""}
     <div class="sec"><h3>Precio de los bonos de tratamiento</h3>${cajaAjustesBono()}</div>`;
+}
+
+/* ---------- Bonos cogidos que todavía no han empezado ----------
+   Anticelulítico: el bono se crea al completar la primera cita (bonoSes / precioBono en la cita).
+   Promo o bono por volumen: se crea al confirmar el pago (promo.sesiones / promo.precio). */
+function bonoPendiente(c){
+  if (c.bono || c.estado === "cancelada" || c.estado === "completada") return null;
+  if (c.promo && c.promo.sesiones > 1) return {tipo:"promo", sesiones:c.promo.sesiones, precio:c.promo.precio};
+  const s = serv(c.servicio);
+  if (s.sesiones && !c.promo) return {tipo:"servicio", sesiones:c.bonoSes || s.sesiones, precio:precioCita(c)};
+  return null;
+}
+function editarBonoCita(id){
+  const c = citas.find(x => x.id === id), p = bonoPendiente(c); if (!p) return;
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>Editar bono</h3>
+    <p class="muted" style="margin-top:-4px">${esc(c.nombre)} · ${esc(p.tipo === "promo" ? c.promo.titulo : nombreCita(c))}<br>
+      ${c.estado === "pago" ? "Aún no has confirmado el pago." : "El bono empieza a contar cuando marques esta cita como completada."}</p>
+    <div style="display:flex;gap:10px">
+      <div class="campo" style="flex:1"><label for="eb-ses">Nº de sesiones</label><input id="eb-ses" type="number" inputmode="numeric" min="1" max="99" value="${p.sesiones}"></div>
+      <div class="campo" style="flex:1"><label for="eb-pre">Precio total (€)</label><input id="eb-pre" type="number" inputmode="decimal" min="0" step="0.5" value="${p.precio ?? ""}"></div></div>
+    ${p.tipo === "servicio" ? `<div class="campo"><label for="eb-prev">Sesiones que ya ha hecho (antes de esta)</label><input id="eb-prev" type="number" inputmode="numeric" min="0" max="99" value="${c.bonoPrevias || 0}"></div>` : ""}
+    <div id="eb-err" class="error" style="margin-bottom:10px"></div>
+    <div class="bts"><button class="btn sec2" data-x>Volver</button><button class="btn" data-ok>Guardar</button></div></div>`;
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) return bg.remove();
+    if (!e.target.hasAttribute("data-ok")) return;
+    const ses = parseInt(bg.querySelector("#eb-ses").value, 10), pre = parseFloat(String(bg.querySelector("#eb-pre").value).replace(",", "."));
+    const prev = p.tipo === "servicio" ? Math.max(0, parseInt(bg.querySelector("#eb-prev").value, 10) || 0) : 0;
+    const err = t => { bg.querySelector("#eb-err").textContent = t; };
+    if (!(ses >= 1 && ses <= 99)) return err("Escribe un nº de sesiones entre 1 y 99.");
+    if (!(pre >= 0)) return err("Escribe el precio.");
+    if (prev >= ses) return err("Las sesiones ya hechas tienen que ser menos que las del bono.");
+    const precio = Math.round(pre * 100) / 100;
+    if (p.tipo === "promo"){ c.promo.titulo = c.promo.titulo.replace(new RegExp(`\\b${c.promo.sesiones} sesiones`), `${ses} sesiones`); c.promo.sesiones = ses; c.promo.precio = precio; }
+    else { c.bonoSes = ses; c.precioBonoFinal = precio; if (prev) c.bonoPrevias = prev; else delete c.bonoPrevias; }
+    guardarCitas(); bg.remove(); render(); toast(`Bono de ${ses} sesiones por ${dinero(precio)}`);
+  });
+  document.body.appendChild(bg);
 }
 
 /* ---------- Pagos a medias: lo que le deben a Rocío (solo lo ve ella) ---------- */

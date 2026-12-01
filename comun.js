@@ -558,7 +558,10 @@ const precioBase = c => {
 // Si Rocío ha cambiado el precio de un bono que se paga con su primera cita, esa cita cobra el precio nuevo (con lo que ya tuviera de extras)
 const bonoEditado = c => { if (c.bono !== c.id) return null; const b = bonos.find(x => x.id === c.id); return b && b.precioEditado && b.precio != null ? b : null; };
 const precioCita = c => { if (sesionDeBono(c)) return 0;
-  const be = bonoEditado(c); if (be){ const ex = sumaPrecios((c.extras || []).map(e => e.servicio)) || 0; return Math.round((be.precio + ex) * 100) / 100; }
+  const be = bonoEditado(c), ex = () => sumaPrecios((c.extras || []).map(e => e.servicio)) || 0;
+  if (be) return Math.round((be.precio + ex()) * 100) / 100;
+  // precioBonoFinal: precio del bono que Rocío ha puesto a mano en la primera cita (antes de completarla)
+  if (c.precioBonoFinal != null && !c.promo) return Math.round((c.precioBonoFinal + ex()) * 100) / 100;
   return conVale(conDescuento(precioBase(c), c.descuento), c.vale); };
 
 /* ---------- Bonos de sesiones ----------
@@ -606,10 +609,11 @@ function bonoDeServicio(c){
   if (!s.sesiones || c.bono || c.promo || bonos.some(b => b.id === c.id)) return null;
   // Si ya tiene un bono abierto de este tratamiento (p. ej. uno que empezó antes de la app), la cita va a ese bono
   const ya = bonosDe(c.tel).find(b => serviciosBono(b).includes(c.servicio));
-  if (ya){ c.bono = ya.id; delete c.bonoSes; delete c.precioBono; return null; }
-  const n = c.bonoSes || s.sesiones, precio = conDescuento(precioBase(c), c.descuento);
+  if (ya){ c.bono = ya.id; delete c.bonoSes; delete c.precioBono; delete c.precioBonoFinal; delete c.bonoPrevias; return null; }
+  const n = c.bonoSes || s.sesiones, precio = c.precioBonoFinal != null ? c.precioBonoFinal : conDescuento(precioBase(c), c.descuento);
   const b = {id:c.id, tel:c.tel, nombre:c.nombre, email:c.email||"", titulo:`Bono ${n} sesiones · ${s.base || s.nom}`,
     descripcion:"", servicios:[c.servicio], sesiones:n, precio, caduca:null, cobrado:!!c.pagada, creado:hoyClave(), origen:"servicio"};
+  if (c.bonoPrevias) b.previas = c.bonoPrevias;   // sesiones que ya había hecho antes de esta (las apunta Rocío)
   if (personasCita(c) > 1){ b.personas = personasCita(c); if (c.acompanante) b.acompanante = c.acompanante; }
   bonos.push(b); c.bono = c.id; guardarBonos();
   return b;
