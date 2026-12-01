@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=59">
+<link rel="stylesheet" href="estilos.css?v=60">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=59"></script>
-<script src="nube.js?v=59"></script>
-<script src="juego.js?v=59"></script>
-<script src="vuelo.js?v=59"></script>
+<script src="comun.js?v=60"></script>
+<script src="nube.js?v=60"></script>
+<script src="juego.js?v=60"></script>
+<script src="vuelo.js?v=60"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -142,8 +142,8 @@ function vInicio(){
     <span style="font-size:20px">›</span></button></div>
 
   ${(() => { const ult = publicaciones.filter(p => p.estado === "aprobada" && p.fotos.length).sort((a,b) => b.creada - a.creada).slice(0, 1);
-    return ult.length ? `<div class="sec"><h3>Resultados de mis clientas</h3>${ult.map(p => tarjetaPub(p, perfil.tel)).join("")}
-      <button class="btn sec2" onclick="ir('comunidad')">Ver más resultados</button></div>` : ""; })()}
+    return ult.length ? `<div class="sec"><h3>${ult[0].salon ? "Antes y después" : "Resultados de mis clientas"}</h3>${ult.map(p => tarjetaPub(p, perfil.tel)).join("")}
+      <button class="btn sec2" onclick="verVideos=false;verSalon=${!!ult[0].salon};ir('comunidad')">Ver más resultados</button></div>` : ""; })()}
 
   <div class="sec"><h3>Visítanos</h3>
     <div class="card">
@@ -769,23 +769,37 @@ function verProducto(id){
 let nuevaPub = null;      // formulario abierto: {servicio, texto, fotos:[{src,etiqueta}|null, ...], consiento}
 let filtroPub = "Todos";
 let verVideos = false;    // Resultados: pestaña de vídeos de Instagram
+let verSalon = null;      // Resultados: pestaña de antes y después de Rocío (null = elegir al abrir)
 cargarVideosIG();         // al abrir la app, mira si hay vídeos nuevos en Instagram
 function vComunidad(){
   if (nuevaPub) return vNuevaPub();
   const tel = perfil.tel;
-  const mias = tel ? publicaciones.filter(p => mismoTel(p.tel, tel) && p.estado !== "aprobada").sort((a,b) => b.creada - a.creada) : [];
-  const aprobadas = publicaciones.filter(p => p.estado === "aprobada").sort((a,b) => (b.fecha+b.creada).localeCompare(a.fecha+a.creada));
-  const cats = ["Todos", ...new Set(aprobadas.map(p => serv(p.servicio)?.cat).filter(Boolean))];
+  const mias = tel ? publicaciones.filter(p => !p.salon && mismoTel(p.tel, tel) && p.estado !== "aprobada").sort((a,b) => b.creada - a.creada) : [];
+  const ordenPub = (a,b) => (b.fecha+b.creada).localeCompare(a.fecha+a.creada);
+  const delSalon = publicaciones.filter(p => p.salon && p.estado === "aprobada").sort(ordenPub);
+  if (verSalon === null) verSalon = delSalon.length > 0;   // si Rocío ha subido antes y después, se abre en esa pestaña
+  const aprobadas = publicaciones.filter(p => !p.salon && p.estado === "aprobada").sort(ordenPub);
+  const base = verSalon ? delSalon : aprobadas;
+  const cats = ["Todos", ...new Set(base.map(p => serv(p.servicio)?.cat).filter(Boolean))];
   if (!cats.includes(filtroPub)) filtroPub = "Todos";
-  const lista = aprobadas.filter(p => filtroPub === "Todos" || serv(p.servicio)?.cat === filtroPub);
+  const lista = base.filter(p => filtroPub === "Todos" || serv(p.servicio)?.cat === filtroPub);
+  const chips = cats.length > 2 ? `<div class="chips">${cats.map(c => `<button class="chip ${c===filtroPub?"on":""}" onclick="filtroPub='${c}';render()">${c}</button>`).join("")}</div>` : "";
   const pestanas = `<div class="sec" style="padding:4px 20px 0"><div class="segmento">
-    <button class="${verVideos ? "" : "on"}" onclick="verVideos=false;render()">💚 Clientas</button>
-    <button class="${verVideos ? "on" : ""}" onclick="verVideos=true;render()">🎬 Vídeos de Instagram</button></div></div>`;
+    <button class="${verSalon && !verVideos ? "on" : ""}" onclick="verVideos=false;verSalon=true;filtroPub='Todos';render()">✨ Antes/después</button>
+    <button class="${!verSalon && !verVideos ? "on" : ""}" onclick="verVideos=false;verSalon=false;filtroPub='Todos';render()">💚 Clientas</button>
+    <button class="${verVideos ? "on" : ""}" onclick="verVideos=true;render()">🎬 Vídeos</button></div></div>`;
   if (verVideos) return `<div class="top"><h2>Resultados</h2></div>${pestanas}
   <div class="sec" style="padding-top:8px">
     <p class="muted" style="margin-top:0">Mis últimos vídeos en Instagram 🎬</p>
     ${videosIG.slice(0, 3).map(c => `<div class="card ig-video"><iframe src="https://www.instagram.com/reel/${esc(c)}/embed" allowtransparency="true" allow="encrypted-media; picture-in-picture" title="Vídeo de Instagram"></iframe></div>`).join("")}
     <a class="btn" style="display:block;text-align:center;text-decoration:none" target="_blank" href="https://instagram.com/${SALON.instagram}">Ver más en @${SALON.instagram}</a>
+  </div>`;
+  if (verSalon) return `<div class="top"><h2>Resultados</h2></div>${pestanas}
+  <div class="sec" style="padding-top:8px">
+    <p class="muted" style="margin-top:0">Fotos de antes y después de mis tratamientos ✨</p>
+    ${chips}
+    ${lista.length ? lista.map(p => tarjetaPub(p, tel)).join("")
+                   : `<div class="vacio"><div class="raton">${RATON(80)}</div><p>Muy pronto subiré aquí fotos de antes y después 🐭</p></div>`}
   </div>`;
   return `<div class="top"><h2>Resultados</h2></div>${pestanas}
   <div class="sec" style="padding-top:4px">
@@ -796,7 +810,7 @@ function vComunidad(){
   ${mias.length ? `<div class="sec"><h3>Tus publicaciones en revisión</h3>
     ${mias.map(p => tarjetaPub(p, tel, `<button class="btn-sm gris" onclick="borrarPub('${p.id}')">Borrar</button>`)).join("")}</div>` : ""}
   <div class="sec">
-    ${cats.length > 2 ? `<div class="chips">${cats.map(c => `<button class="chip ${c===filtroPub?"on":""}" onclick="filtroPub='${c}';render()">${c}</button>`).join("")}</div>` : ""}
+    ${chips}
     ${lista.length ? lista.map(p => tarjetaPub(p, tel, tel && mismoTel(p.tel, tel) ? `<button class="btn-sm gris" onclick="borrarPub('${p.id}')">Borrar</button>` : "")).join("")
                    : `<div class="vacio"><div class="raton">${RATON(80)}</div><p>Aún no hay publicaciones.<br>¡Comparte tu resultado y estrena el muro!</p></div>`}
   </div>`;

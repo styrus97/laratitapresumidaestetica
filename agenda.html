@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=59">
+<link rel="stylesheet" href="estilos.css?v=60">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=59"></script>
-<script src="nube.js?v=59"></script>
+<script src="comun.js?v=60"></script>
+<script src="nube.js?v=60"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -444,6 +444,55 @@ function responderPub(id){
   });
   document.body.appendChild(bg); bg.querySelector("#resp-txt").focus();
 }
+/* ---------- Antes y después de Rocío: se publican directamente en Resultados ---------- */
+let verMias = false, adFotos = [null, null];
+function abrirAntesDespues(){
+  adFotos = [null, null];
+  const bg = document.createElement("div"); bg.className = "modal-bg"; bg.id = "ad-modal";
+  bg.innerHTML = `<div class="modal" style="max-height:90vh;overflow:auto"><h3>Subir antes y después</h3>
+    <div class="campo"><label>Fotos</label><div class="subir-fotos" id="ad-fotos"></div>
+      <small class="muted" style="font-size:12px">Toca cada recuadro para elegir la foto (o hacerla con la cámara).</small></div>
+    <div class="campo"><label for="ad-serv">Tratamiento</label>
+      <select id="ad-serv"><option value="">— Elige el tratamiento —</option>${SERVICIOS.map(s => `<option value="${s.id}">${esc(s.nom)}</option>`).join("")}</select></div>
+    <div class="campo"><label for="ad-txt">Texto (opcional)</label>
+      <textarea id="ad-txt" maxlength="500" placeholder="Ej.: Resultado tras 4 sesiones de higiene facial" style="width:100%;min-height:70px;padding:10px;border-radius:12px;border:1.5px solid #dbe8e3;font:inherit"></textarea></div>
+    <label class="chk" style="align-items:flex-start;margin-bottom:12px"><input type="checkbox" id="ad-ok" style="margin-top:2px">
+      <span style="font-size:13px">La clienta me ha dado permiso para mostrar estas fotos.</span></label>
+    <div id="ad-err" class="error" style="margin-bottom:10px"></div>
+    <div class="bts"><button class="btn sec2" data-x>Cancelar</button><button class="btn" data-ok>Publicar</button></div></div>`;
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) bg.remove();
+    if (e.target.hasAttribute("data-ok")) publicarAntesDespues();
+  });
+  document.body.appendChild(bg); pintarFotosAD();
+}
+function pintarFotosAD(){
+  const caja = $("#ad-fotos"); if (!caja) return;
+  caja.innerHTML = ["Antes","Después"].map((et, i) => `<label class="subir-foto">
+    ${adFotos[i] ? `<img src="${adFotos[i]}" alt="${et}"><button class="quitar" onclick="event.preventDefault();adFotos[${i}]=null;pintarFotosAD()" aria-label="Quitar foto">×</button>`
+                 : `<span>${ICON.camara}<br>${et}</span>`}
+    <input type="file" accept="image/*" hidden onchange="fotoAD(${i}, this)"></label>`).join("");
+}
+async function fotoAD(i, input){
+  const f = input.files && input.files[0]; if (!f) return;
+  try { adFotos[i] = await comprimirFoto(f); } catch(e){ return toast("No se ha podido abrir esa foto"); }
+  pintarFotosAD();
+}
+function publicarAntesDespues(){
+  const err = t => { $("#ad-err").textContent = t; };
+  if (!adFotos[0] || !adFotos[1]) return err("Sube las dos fotos: antes y después.");
+  if (!$("#ad-ok").checked) return err("Marca la casilla de permiso de la clienta.");
+  publicaciones.push({id:uid(), salon:true, nombre:SALON.nombre, servicio:$("#ad-serv").value || null, texto:$("#ad-txt").value.trim(),
+    fotos:[{src:adFotos[0], etiqueta:"Antes"}, {src:adFotos[1], etiqueta:"Después"}],
+    estado:"aprobada", fecha:hoyClave(), creada:Date.now(), megusta:[]});
+  if (!guardarPubs()){ publicaciones.pop(); return; }
+  $("#ad-modal")?.remove(); adFotos = [null, null]; verMias = true; render(); toast("Publicado en la app ✨");
+}
+function borrarAntesDespues(id){
+  confirmar("¿Borrar este antes y después?", "Dejará de verse en la app de las clientas.", "Sí, borrar", () => {
+    publicaciones = publicaciones.filter(p => p.id !== id); guardarPubs(); render(); toast("Borrado");
+  });
+}
 /* ---------- Enviar la app a una clienta (con un 10 % de regalo en su próxima sesión) ---------- */
 const enlaceApp = () => new URL("./", location.href).href + "?regalo=app";
 const textoApp = nombre => `¡Hola${nombre ? " " + nombre.split(" ")[0] : ""}! 💚 Soy ${SALON.esteticista}, de ${SALON.nombre}. Ya tengo mi app: desde ella puedes pedir cita cuando quieras, sumar puntos y ver mis promociones. ` +
@@ -477,9 +526,17 @@ function vClientas(){
   const sinCuota = club.filter(s => !s.pagos.includes(mes));
   const escapan = seEscapan();
   const pendPubs = publicaciones.filter(p => p.estado === "pendiente").sort((a,b) => a.creada - b.creada);
-  const publicadas = publicaciones.filter(p => p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
+  const publicadas = publicaciones.filter(p => !p.salon && p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
+  const mias = publicaciones.filter(p => p.salon && p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
   return `${cabecera()}
   ${cajaEnviarApp()}
+  <div class="sec" style="padding-bottom:0"><div class="card">
+    <b>✨ Tus antes y después</b>
+    <p class="muted" style="margin:4px 0 10px;font-size:13px">Se ven en la app de las clientas, en Resultados → «Antes y después».</p>
+    <button class="btn" onclick="abrirAntesDespues()">📸 Subir antes y después</button>
+    ${mias.length ? `<button class="btn sec2" style="margin-top:8px" onclick="verMias=!verMias;render()">${verMias ? "Ocultar" : "Ver"} los que has subido (${mias.length})</button>` : ""}
+    ${verMias && mias.length ? `<div style="margin-top:12px">${mias.map(p => tarjetaPub(p, null, `<button class="btn-sm gris" onclick="borrarAntesDespues('${p.id}')">Borrar</button>`)).join("")}</div>` : ""}
+  </div></div>
   ${pendPubs.length ? `<div class="sec"><h3>Publicaciones por revisar (${pendPubs.length})</h3>
     <p class="muted" style="margin-top:-4px">Las clientas no las ven hasta que las apruebes.</p>
     ${pendPubs.map(p => tarjetaPub(p, null, `<button class="btn-sm ok" onclick="aprobarPub('${p.id}')">Publicar</button>

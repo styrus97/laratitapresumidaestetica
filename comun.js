@@ -824,7 +824,8 @@ const seEscapan = () => clientas().filter(x => x.ultima && !x.proxima && x.diasS
 
 /* ---------- Comunidad: resultados que publican las clientas ----------
    Cada publicación la revisa el salón antes de que la vean las demás (estado "pendiente" → "aprobada" / "rechazada"). */
-let publicaciones = store.get("publicaciones", []);  // {id, tel, nombre, servicio, texto, fotos:[{src, etiqueta}], estado, fecha, megusta:[], respuesta?:{texto, fecha}}
+let publicaciones = store.get("publicaciones", []);  // {id, tel, nombre, servicio, texto, fotos:[{src, etiqueta}], estado, fecha, megusta:[], respuesta?:{texto, fecha}, salon?:true}
+// salon:true = antes y después que sube Rocío desde la agenda (sin teléfono, se publica directamente)
 function guardarPubs(){
   enNube("publicaciones");
   if (store.set("publicaciones", publicaciones) || (typeof Nube !== "undefined" && Nube.conectada)) return true;
@@ -838,9 +839,9 @@ const hace = f => { const d = Math.round((deClave(hoyClave()) - deClave(f)) / 86
 // Tarjeta de una publicación. yo = teléfono de quien mira (para el "me gusta"); extra = botones al pie
 function tarjetaPub(p, yo, extra){
   const s = p.servicio && serv(p.servicio), gusta = yo && p.megusta.includes(k9tel(yo));
-  return `<div class="card pub">
-    <div class="pub-cab"><div class="pub-avatar">${esc(nombreCorto(p.nombre)[0] || "?")}</div>
-      <div style="flex:1"><b>${esc(nombreCorto(p.nombre))}</b><div class="muted" style="font-size:12px">${hace(p.fecha)}${s ? ` · ${esc(s.nom)}` : ""}</div></div>
+  return `<div class="card pub${p.salon ? " pub-salon" : ""}">
+    <div class="pub-cab">${p.salon ? `<div class="pub-avatar">${RATON(30)}</div>` : `<div class="pub-avatar">${esc(nombreCorto(p.nombre)[0] || "?")}</div>`}
+      <div style="flex:1"><b>${p.salon ? esc(SALON.nombre) : esc(nombreCorto(p.nombre))}</b><div class="muted" style="font-size:12px">${hace(p.fecha)}${s ? ` · ${esc(s.nom)}` : ""}</div></div>
       ${p.estado !== "aprobada" ? `<span class="estado ${p.estado === "pendiente" ? "pend" : "canc"}">${p.estado === "pendiente" ? "En revisión" : "No publicada"}</span>` : ""}</div>
     ${p.fotos.length ? `<div class="pub-fotos n${p.fotos.length}">${p.fotos.map(f => `<figure><img src="${f.src}" alt="${esc(f.etiqueta || "Foto del resultado")}" loading="lazy" onclick="verFoto(this.src)">${f.etiqueta ? `<figcaption>${esc(f.etiqueta)}</figcaption>` : ""}</figure>`).join("")}</div>` : ""}
     ${p.texto ? `<p class="pub-texto">${esc(p.texto)}</p>` : ""}
