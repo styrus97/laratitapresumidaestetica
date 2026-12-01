@@ -14,21 +14,21 @@ const Nube = (() => {
     appId: "1:202051648533:web:1dceb176ed8fd039fb221c",
   };
   const ROCIO = "rociocastellanovelez@gmail.com";
-  const COLS = ["citas", "bonos", "movimientos", "socias", "publicaciones"];
+  const COLS = ["citas", "bonos", "movimientos", "socias", "publicaciones", "deudas"];   // deudas: solo Rocío
   const activa = typeof firebase !== "undefined" && !!firebase.initializeApp;
   let db, auth, modo = null, usuario = null, telActivo = null, perfilListo = null, avisado = false;
-  const remoto = {citas:{}, bonos:{}, movimientos:{}, socias:{}, publicaciones:{}};   // id -> datos tal y como están en la nube
+  const remoto = {citas:{}, bonos:{}, movimientos:{}, socias:{}, publicaciones:{}, deudas:{}};   // id -> datos tal y como están en la nube
   let ajenas = {};                    // id -> cita "fantasma" (solo hora y tratamiento) de otras personas
   let quitar = [];                    // listeners activos
   const fuentes = {};                 // nombre de listener -> {id: datos}
   const cargadas = new Set();
-  const vistos = {citas:new Set(), bonos:new Set(), movimientos:new Set(), socias:new Set(), publicaciones:new Set()};   // ids que alguna vez han estado en la nube
+  const vistos = {citas:new Set(), bonos:new Set(), movimientos:new Set(), socias:new Set(), publicaciones:new Set(), deudas:new Set()};   // ids que alguna vez han estado en la nube
 
   const tel9 = t => String(t || "").replace(/\D/g, "").slice(-9);
   const idDe = (col, x) => col === "socias" ? tel9(x.tel) : x.id;
-  const get = col => ({citas, bonos, movimientos, socias, publicaciones})[col];
+  const get = col => ({citas, bonos, movimientos, socias, publicaciones, deudas})[col];
   const set = (col, v) => { if (col === "citas") citas = v; else if (col === "bonos") bonos = v; else if (col === "movimientos") movimientos = v;
-    else if (col === "socias") socias = v; else publicaciones = v; store.set(col, v); };
+    else if (col === "socias") socias = v; else if (col === "deudas") deudas = v; else publicaciones = v; store.set(col, v); };
   // Copia limpia para la nube (sin undefined) + campos que usan las reglas
   function limpio(col, x){
     const d = JSON.parse(JSON.stringify(x));

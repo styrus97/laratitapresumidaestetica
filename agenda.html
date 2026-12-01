@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=60">
+<link rel="stylesheet" href="estilos.css?v=61">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=60"></script>
-<script src="nube.js?v=60"></script>
+<script src="comun.js?v=61"></script>
+<script src="nube.js?v=61"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -152,7 +152,7 @@ function salir(){ abierta = false; if (conNube) Nube.salir(); try{ sessionStorag
 /* ---------- Acciones sobre una cita ---------- */
 function accionesSalon(c){
   const wa = `https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(`¡Hola ${c.nombre}! Te recuerdo tu cita en ${SALON.nombre}: ${nombreCita(c)}${c.zona ? ` (${c.zona})` : ""}, ${fechaLarga(c.fecha)} a las ${c.hora}. ¡Te espero! 🐭🌿`)}`;
-  let b = "";
+  let b = botonesDeuda("cita", c.id, ["confirmada", "completada"].includes(c.estado) && precioCita(c) > 0);
   if (c.estado === "pago" && !esPasada(c)) b += `<button class="btn-sm ok" onclick="pagoRecibido('${c.id}')">Pago recibido</button>
       <button class="btn-sm gris" onclick="rechazar('${c.id}')">Rechazar</button>`;
   if (c.estado === "confirmada") b += `<button class="btn-sm ok" onclick="marcar('${c.id}')">Completada</button>
@@ -255,6 +255,7 @@ function vProximas(){
     html += tarjetaCita(c, accionesSalon(c), true);
   });
   return `${cabecera()}
+    ${cajaDeudas()}
     ${pend.length ? `<div class="sec"><h3>Promos pendientes de pago (${pend.length})</h3>
       <p class="muted" style="margin-top:-4px">No ocupan la hora hasta que confirmes que te ha llegado el Bizum.</p>
       ${pend.map(c => tarjetaCita(c, accionesSalon(c), true)).join("")}</div>` : ""}
@@ -264,11 +265,92 @@ function vProximas(){
     <div class="sec"><h3>Bonos activos (${activos.length})</h3>
       ${activos.map(b => tarjetaBonoSalon(b)).join("")}
       <button class="btn sec2" onclick="abrirFormBono()">+ Crear bono</button>
+      ${BONOS_SALON.map(t => `<button class="btn sec2" style="margin-top:8px" onclick="abrirFormBono(null, null, null, '${t.id}')">+ ${esc(t.titulo)} (${dinero(t.precio)})</button>`).join("")}
       ${SERVICIOS.filter(s => s.sesiones).map(s => `<button class="btn sec2" style="margin-top:8px" onclick="abrirFormBono(null, null, '${s.id}')">+ Bono ${esc(s.base || s.nom).toLowerCase()} (clienta que ya empezó)</button>`).join("")}</div>
     ${porCobrar.length ? `<div class="sec"><h3>Bonos terminados sin cobrar (${porCobrar.length})</h3>
       <p class="muted" style="margin-top:-4px">Han hecho todas las sesiones y el bono no consta como cobrado.</p>
       ${porCobrar.map(b => tarjetaBonoSalon(b)).join("")}</div>` : ""}
     <div class="sec"><h3>Precio de los bonos de tratamiento</h3>${cajaAjustesBono()}</div>`;
+}
+
+/* ---------- Pagos a medias: lo que le deben a Rocío (solo lo ve ella) ---------- */
+// Etiqueta "Debe X €" + botón para cobrar, o botón para apuntar un pago a medias
+function botonesDeuda(tipo, ref, sePuede){
+  const d = deudaDe(ref);
+  if (d) return `<span class="estado pend">Debe ${dinero(pendienteDeuda(d))}</span><button class="btn-sm ok" onclick="cobrarDeuda('${d.id}')">💶 Cobrar lo que debe</button>`;
+  return sePuede ? `<button class="btn-sm gris" onclick="apuntarDeuda('${tipo}','${ref}')">💶 Pagó solo una parte</button>` : "";
+}
+function cajaDeudas(){
+  const abiertas = deudas.filter(d => !d.saldada).sort((a,b) => a.fecha.localeCompare(b.fecha));
+  if (!abiertas.length) return "";
+  const total = abiertas.reduce((t, d) => t + pendienteDeuda(d), 0);
+  return `<div class="sec"><h3>💶 Te deben (${dinero(total)})</h3>
+    <p class="muted" style="margin-top:-4px">Solo lo ves tú. Las clientas no lo ven en su app.</p>
+    ${abiertas.map(d => { const pagado = d.total - d.debe + (d.abonos || []).reduce((t, a) => t + a.importe, 0);
+      return `<div class="card">
+      <div style="display:flex;justify-content:space-between;gap:12px">
+        <div><b>${esc(d.nombre)}</b><div class="muted" style="font-size:13px">${esc(d.concepto)}</div>
+          <div class="muted" style="font-size:12.5px">${fechaLarga(d.fecha)} · total ${dinero(d.total)} · pagado ${dinero(pagado)}</div>
+          ${d.nota ? `<div style="font-size:13px;margin-top:4px">📝 ${esc(d.nota)}</div>` : ""}</div>
+        <div style="text-align:right"><div class="bono-num" style="font-size:24px">${dinero(pendienteDeuda(d))}</div><div class="muted" style="font-size:12px">debe</div></div></div>
+      <div class="acciones"><button class="btn-sm ok" onclick="cobrarDeuda('${d.id}')">💶 Ha pagado</button>
+        <a class="btn-sm wa" target="_blank" href="${waCli(d.tel, `¡Hola ${d.nombre.split(" ")[0]}! 💚 Te recuerdo que tienes pendientes ${dinero(pendienteDeuda(d))} de ${d.concepto}. Cuando te venga bien. ¡Gracias! 🐭`)}">Recordar</a></div>
+    </div>`; }).join("")}</div>`;
+}
+function apuntarDeuda(tipo, ref){
+  const c = tipo === "cita" ? citas.find(x => x.id === ref) : null, b = tipo === "bono" ? bonos.find(x => x.id === ref) : null;
+  const o = c || b, total = c ? precioCita(c) : b.precio;
+  const concepto = c ? `${nombreCita(c)} del ${fechaLarga(c.fecha).replace(/^\S+\s/, "")}` : b.titulo;
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>Pagó solo una parte</h3>
+    <p class="muted" style="margin-top:-4px">${esc(o.nombre)} · ${esc(concepto)}</p>
+    <div style="display:flex;gap:10px">
+      <div class="campo" style="flex:1"><label for="dd-tot">Precio total (€)</label><input id="dd-tot" type="number" inputmode="decimal" min="0" step="0.5" value="${total ?? ""}"></div>
+      <div class="campo" style="flex:1"><label for="dd-pag">Ha pagado (€)</label><input id="dd-pag" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0"></div></div>
+    <div class="campo"><label for="dd-nota">Nota (opcional)</label><input id="dd-nota" maxlength="120" placeholder="Ej.: me paga el resto el viernes"></div>
+    <p id="dd-res" style="font-weight:700;margin:0 0 10px"></p>
+    <div id="dd-err" class="error" style="margin-bottom:10px"></div>
+    <div class="bts"><button class="btn sec2" data-x>Volver</button><button class="btn" data-ok>Apuntar</button></div></div>`;
+  const num = id => parseFloat(String(bg.querySelector(id).value).replace(",", "."));
+  const calc = () => { const t = num("#dd-tot"), p = num("#dd-pag") || 0; bg.querySelector("#dd-res").textContent = t > 0 ? `Te debe ${dinero(Math.max(0, t - p))}` : ""; };
+  bg.addEventListener("input", calc);
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) bg.remove();
+    if (!e.target.hasAttribute("data-ok")) return;
+    const t = num("#dd-tot"), p = num("#dd-pag") || 0, err = x => { bg.querySelector("#dd-err").textContent = x; };
+    if (!(t > 0)) return err("Escribe el precio total.");
+    if (p < 0 || p >= t) return err("Lo que ha pagado tiene que ser menos que el total.");
+    deudas.push({id:uid(), tel:o.tel, nombre:o.nombre, tipo, ref, concepto, total:Math.round(t*100)/100, debe:Math.round((t-p)*100)/100,
+      fecha:hoyClave(), abonos:[], nota:bg.querySelector("#dd-nota").value.trim()});
+    guardarDeudas();
+    if (b && !b.cobrado){ b.cobrado = true; guardarBonos(); }   // el resto queda apuntado como deuda
+    bg.remove(); render(); toast(`Apuntado: te debe ${dinero(t - p)}`);
+  });
+  document.body.appendChild(bg); calc(); bg.querySelector("#dd-pag").focus();
+}
+function cobrarDeuda(id){
+  const d = deudas.find(x => x.id === id), falta = pendienteDeuda(d);
+  const bg = document.createElement("div"); bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal"><h3>${esc(d.nombre)} te debe ${dinero(falta)}</h3>
+    <p class="muted" style="margin-top:-4px">${esc(d.concepto)}</p>
+    <div class="campo"><label for="dc-imp">¿Cuánto te ha pagado ahora? (€)</label><input id="dc-imp" type="number" inputmode="decimal" min="0" step="0.5" value="${falta}"></div>
+    <div id="dc-err" class="error" style="margin-bottom:10px"></div>
+    <div class="bts"><button class="btn sec2" data-x>Volver</button><button class="btn" data-ok>Apuntar pago</button></div>
+    <button class="btn-sm gris" style="margin-top:12px" data-del>Borrar este apunte</button></div>`;
+  bg.addEventListener("click", e => {
+    if (e.target === bg || e.target.hasAttribute("data-x")) return bg.remove();
+    if (e.target.hasAttribute("data-del")){ bg.remove();
+      return confirmar("¿Borrar este apunte?", `Dejará de constar que ${esc(d.nombre)} te debe ${dinero(falta)}.`, "Sí, borrar", () => {
+        deudas = deudas.filter(x => x.id !== id); guardarDeudas(); render(); toast("Apunte borrado"); }); }
+    if (!e.target.hasAttribute("data-ok")) return;
+    const imp = Math.round(parseFloat(String(bg.querySelector("#dc-imp").value).replace(",", ".")) * 100) / 100;
+    if (!(imp > 0)) return bg.querySelector("#dc-err").textContent = "Escribe cuánto te ha pagado.";
+    if (imp > falta) return bg.querySelector("#dc-err").textContent = `Solo te debe ${dinero(falta)}.`;
+    d.abonos = [...(d.abonos || []), {fecha:hoyClave(), importe:imp}];
+    const queda = pendienteDeuda(d); if (queda <= 0) d.saldada = hoyClave();
+    guardarDeudas(); bg.remove(); render(); toast(queda > 0 ? `Apuntado · aún te debe ${dinero(queda)}` : "¡Saldado! Ya no te debe nada");
+  });
+  document.body.appendChild(bg); bg.querySelector("#dc-imp").select();
 }
 
 /* ---------- Bonos ---------- */
@@ -286,6 +368,7 @@ function tarjetaBonoSalon(bono){
     <div class="muted" style="font-size:13px">Incluye: ${esc(servs.join(", "))}${bono.precio != null ? ` · ${dinero(bono.precio)}` : ""}${bono.caduca ? ` · caduca el ${fechaLarga(bono.caduca).replace(/^\S+\s/,"")}` : ""}</div>
     ${puntosBono(b)}
     <div class="acciones">
+      ${botonesDeuda("bono", bono.id, !bono.anulado && bono.precio > 0 && bono.origen !== "servicio")}
       ${b.porReservar > 0 ? `<button class="btn-sm" onclick="reservarSesionSalon('${bono.id}')">+ Reservar sesión</button>` : `<span class="muted" style="font-size:13px">Todas las sesiones reservadas.</span>`}
       ${bono.cobrado ? "" : `<button class="btn-sm ok" onclick="cobrarBono('${bono.id}')">Cobrado</button>`}
       <button class="btn-sm gris" onclick="abrirFormBono('${bono.id}')">Editar</button>
@@ -319,9 +402,12 @@ function guardarAjusteBono(id){
 function cobrarBono(id){ const b = bonos.find(x => x.id === id); b.cobrado = true; guardarBonos(); render(); toast("Bono marcado como cobrado"); }
 // Abrir el formulario: nuevo (opcionalmente para una clienta) o editar uno existente
 // sid: bono de un tratamiento que se vende por sesiones (anticelulítico), ya rellenado (p. ej. clienta que lo pagó antes de la app)
-function abrirFormBono(id, cli, sid){
-  const b = id && bonos.find(x => x.id === id), s = sid && serv(sid);
+// tid: bono ya preparado (BONOS_SALON, p. ej. el facial de 3 sesiones)
+function abrirFormBono(id, cli, sid, tid){
+  const b = id && bonos.find(x => x.id === id), s = sid && serv(sid), t = tid && BONOS_SALON.find(x => x.id === tid);
   formBono = b ? {...b, servicios:[...b.servicios], otro: b.otro ? {...b.otro} : null, previas: b.previas || 0}
+           : t ? {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:t.titulo, descripcion:t.descripcion,
+                  servicios:t.servicios(), otro:null, sesiones:t.sesiones, previas:0, precio:t.precio, caduca:"", cobrado:true}
            : s ? {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:`Bono ${s.sesiones} sesiones · ${s.base || s.nom}`, descripcion:"",
                   servicios:[s.id], otro:null, sesiones:s.sesiones, previas:0, precio:s.precio, caduca:"", cobrado:true}
                : {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:"", descripcion:"", servicios:[], otro:null, sesiones:5, previas:0, precio:null, caduca:"", cobrado:true};

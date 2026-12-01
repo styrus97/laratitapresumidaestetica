@@ -610,6 +610,22 @@ function bonoDeServicio(c){
   bonos.push(b); c.bono = c.id; guardarBonos();
   return b;
 }
+/* Bonos ya preparados que crea Rocío desde la Agenda (luego puede cambiar lo que quiera en el formulario).
+   servicios: los que la clienta puede elegir en cada sesión. */
+const BONOS_SALON = [
+  {id:"facial3", titulo:"Bono facial 3 sesiones", sesiones:3, precio:90,
+   descripcion:"3 tratamientos faciales a elegir: en cada sesión eliges el que quieras.",
+   servicios: () => SERVICIOS.filter(s => s.cat === "Facial" && s.id !== "fac-pen").map(s => s.id)},
+];
+
+/* ---------- Lo que deben las clientas (pagos a medias). Solo lo ve Rocío en la agenda ----------
+   {id, tel, nombre, tipo:"cita"|"bono", ref, concepto, total, debe, fecha, abonos:[{fecha, importe}], saldada?:fecha}
+   Se guarda aparte (colección "deudas") para que no llegue nunca a la app de las clientas. */
+let deudas = store.get("deudas", []);
+const guardarDeudas = () => { store.set("deudas", deudas); enNube("deudas"); };
+const pendienteDeuda = d => Math.max(0, Math.round((d.debe - (d.abonos || []).reduce((t, a) => t + a.importe, 0)) * 100) / 100);
+const deudaDe = ref => deudas.find(d => d.ref === ref && !d.saldada);
+
 /* ---------- Ajustes que cambia Rocío desde la Agenda (se guardan en la nube y los ven todas) ---------- */
 let AJUSTES = store.get("ajustes", {});   // {celu:{precio, sesiones}}
 function aplicarAjustes(){
