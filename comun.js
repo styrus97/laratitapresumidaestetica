@@ -555,7 +555,11 @@ const precioBase = c => {
   const ex = sumaPrecios((c.extras || []).map(e => e.servicio));
   return ex == null ? null : Math.round((c.precioBono * personasCita(c) + ex) * 100) / 100;
 };
-const precioCita = c => sesionDeBono(c) ? 0 : conVale(conDescuento(precioBase(c), c.descuento), c.vale);
+// Si Rocío ha cambiado el precio de un bono que se paga con su primera cita, esa cita cobra el precio nuevo (con lo que ya tuviera de extras)
+const bonoEditado = c => { if (c.bono !== c.id) return null; const b = bonos.find(x => x.id === c.id); return b && b.precioEditado && b.precio != null ? b : null; };
+const precioCita = c => { if (sesionDeBono(c)) return 0;
+  const be = bonoEditado(c); if (be){ const ex = sumaPrecios((c.extras || []).map(e => e.servicio)) || 0; return Math.round((be.precio + ex) * 100) / 100; }
+  return conVale(conDescuento(precioBase(c), c.descuento), c.vale); };
 
 /* ---------- Bonos de sesiones ----------
    Los crea la esteticista desde la Agenda (con su título, descripción, servicios incluidos, nº de sesiones,

@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=61">
+<link rel="stylesheet" href="estilos.css?v=62">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=61"></script>
-<script src="nube.js?v=61"></script>
+<script src="comun.js?v=62"></script>
+<script src="nube.js?v=62"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -411,13 +411,20 @@ function abrirFormBono(id, cli, sid, tid){
            : s ? {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:`Bono ${s.sesiones} sesiones · ${s.base || s.nom}`, descripcion:"",
                   servicios:[s.id], otro:null, sesiones:s.sesiones, previas:0, precio:s.precio, caduca:"", cobrado:true}
                : {id:null, tel:cli?.tel||"", nombre:cli?.nombre||"", email:cli?.email||"", titulo:"", descripcion:"", servicios:[], otro:null, sesiones:5, previas:0, precio:null, caduca:"", cobrado:true};
+  // hechas: sesiones que lleva en total (las de antes de la app + las completadas en la agenda)
+  formBono.hechas = b ? infoBono(b.id).usadas : formBono.previas;
   ir("bono");
 }
+// Sesiones del bono completadas en la agenda (sin contar las apuntadas a mano)
+const hechasEnApp = id => id ? infoBono(id).ses.filter(c => c.estado === "completada").length : 0;
 function vBono(){
   const f = formBono, editando = !!f.id;
   const cats = [...new Set(SERVICIOS.map(s => s.cat))];
   return `${cabecera()}<div class="sec">
     <h3>${editando ? "Editar bono" : "Crear bono"}</h3>
+    ${editando ? (() => { const i = infoBono(f.id); return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+      <div><b>${esc(i.bono.nombre)}</b><div class="muted" style="font-size:13px">Lleva ${i.usadas} de ${i.total} sesiones${i.reservadas ? ` · ${i.reservadas} reservada${i.reservadas > 1 ? "s" : ""}` : ""}${i.bono.precio != null ? ` · ${dinero(i.bono.precio)}` : ""}</div></div>
+      <div style="text-align:right"><div class="bono-num" style="font-size:28px">${Math.max(0, i.quedan)}</div><div class="muted" style="font-size:12px">le quedan</div></div></div>`; })() : ""}
     <p class="muted" style="margin-top:-4px">La clienta verá el título, la descripción y los servicios incluidos, y podrá reservar sus sesiones desde la app.</p>
     <div class="campo"><label for="b-nom">Clienta</label><input id="b-nom" autocomplete="off" placeholder="Nombre" value="${esc(f.nombre)}" list="lista-cli" onchange="leerBono();render()"></div>
     <datalist id="lista-cli">${clientas().map(x => `<option value="${esc(x.nombre)}">${esc(x.tel)}</option>`).join("")}</datalist>
@@ -438,9 +445,11 @@ function vBono(){
       <div class="campo" style="flex:1"><label for="b-ses">Nº de sesiones</label><input id="b-ses" type="number" inputmode="numeric" min="1" max="99" value="${f.sesiones}" onchange="leerBono();render()"></div>
       <div class="campo" style="flex:1"><label for="b-pre">Precio total (€)</label><input id="b-pre" type="number" inputmode="decimal" min="0" step="0.5" value="${f.precio ?? ""}"></div>
     </div>
-    <div class="campo"><label for="b-prev">Sesiones ya hechas antes de la app</label>
-      <input id="b-prev" type="number" inputmode="numeric" min="0" max="99" value="${f.previas || 0}">
-      <small class="muted" style="display:block;margin-top:4px;font-size:12px">Si empezó el bono antes de usar la app, pon aquí las sesiones que ya ha hecho. Las que se completen en la agenda se cuentan solas.${editando ? ` Ahora mismo: ${infoBono(f.id).usadas} hechas de ${infoBono(f.id).total}.` : ""}</small></div>
+    <div class="campo"><label for="b-prev">Sesiones que ya ha hecho</label>
+      <input id="b-prev" type="number" inputmode="numeric" min="0" max="99" value="${f.hechas || 0}">
+      <small class="muted" style="display:block;margin-top:4px;font-size:12px">${editando
+        ? `Cámbialo si no cuadra (p. ej. hizo sesiones antes de la app). A partir de aquí, las que marques como completadas se siguen sumando solas.${hechasEnApp(f.id) ? ` De ellas, ${hechasEnApp(f.id)} están completadas en la agenda.` : ""}`
+        : "Si empezó el bono antes de usar la app, pon aquí las sesiones que ya ha hecho. Las que se completen en la agenda se cuentan solas."}</small></div>
     ${(() => { // Precio sugerido con el descuento por volumen (si el bono es de un solo servicio con precio fijo)
       const s = f.servicios.length === 1 && !f.otro && serv(f.servicios[0]);
       if (!admiteBono(s) || f.sesiones < 1) return "";
@@ -465,7 +474,8 @@ function leerBono(){
   f.sesiones = parseInt($("#b-ses").value, 10) || 0;
   f.precio = $("#b-pre").value === "" ? null : parseFloat($("#b-pre").value);
   f.caduca = $("#b-cad").value || null; f.cobrado = $("#b-cob").checked;
-  f.previas = Math.max(0, parseInt($("#b-prev").value, 10) || 0);
+  f.hechas = Math.max(0, parseInt($("#b-prev").value, 10) || 0);
+  f.previas = f.hechas - hechasEnApp(f.id);   // puede ser negativo si Rocío corrige a la baja lo que se contó en la agenda
   // Si elige una clienta conocida, rellenar su teléfono y email
   const cli = clientas().find(x => x.nombre === f.nombre);
   if (cli && !f.tel){ f.tel = cli.tel; f.email = f.email || cli.email || ""; }
@@ -479,13 +489,22 @@ function guardarBono(){
   if (!f.servicios.length && !f.otro) return err("Elige al menos un servicio que incluya el bono.");
   if (f.otro && f.otro.nom.length < 2) return err("Escribe el nombre del otro tratamiento.");
   if (f.sesiones < 1) return err("Indica cuántas sesiones tiene.");
-  if (f.previas > f.sesiones) return err("Las sesiones ya hechas no pueden ser más que las del bono.");
+  if (f.hechas > f.sesiones) return err("Las sesiones hechas no pueden ser más que las del bono.");
+  if (f.precio != null && !(f.precio >= 0)) return err("Escribe un precio válido.");
+  const {hechas, ...datos} = f;
   if (f.id){
-    const b = bonos.find(x => x.id === f.id), usadas = infoBono(f.id).usadas - (b.previas || 0) + f.previas;
-    if (f.sesiones < usadas) return err(`Ya ha gastado ${usadas} sesiones: el bono no puede tener menos.`);
-    Object.assign(b, f); toast("Bono actualizado");
+    const b = bonos.find(x => x.id === f.id), reservadas = infoBono(f.id).reservadas;
+    if (f.sesiones < hechas + reservadas) return err(`Tiene ${hechas} hechas${reservadas ? ` y ${reservadas} reservadas` : ""}: el bono no puede tener menos de ${hechas + reservadas} sesiones.`);
+    // Bonos que se pagan con su primera cita (anticelulítico, promos): si Rocío cambia el precio, esa cita cobra el precio nuevo
+    if (datos.precio !== b.precio && ["servicio", "promo"].includes(b.origen) && citas.some(c => c.id === b.id)) datos.precioEditado = true;
+    // "Bono 8 sesiones · …" → "Bono 10 sesiones · …" si cambia el nº de sesiones y no ha tocado el nombre
+    if (datos.sesiones !== b.sesiones && datos.titulo === b.titulo) datos.titulo = datos.titulo.replace(new RegExp(`^Bono ${b.sesiones} sesiones`), `Bono ${datos.sesiones} sesiones`);
+    if (!datos.previas) delete b.previas, delete datos.previas;
+    Object.assign(b, datos); if (datos.precioEditado) guardarCitas();
+    toast("Bono actualizado");
   } else {
-    bonos.push({...f, id:uid(), creado:hoyClave(), origen:"salon"}); toast("Bono creado");
+    if (!datos.previas) delete datos.previas;
+    bonos.push({...datos, id:uid(), creado:hoyClave(), origen:"salon"}); toast("Bono creado");
   }
   guardarBonos(); formBono = null; ir("proximas");
 }
@@ -672,6 +691,11 @@ function fichaCli(x){
     </div>
     ${abierta ? `<div style="margin-top:12px;border-top:1px solid #eef3f1;padding-top:12px">
       <div class="muted" style="margin-bottom:8px">📞 ${esc(x.tel)}${x.email ? ` · ✉️ ${esc(x.email)}` : " · sin email"} · Ha gastado ${dinero(x.gastado)}${amigasDe(x.tel).length ? ` · Ha traído ${amigasDe(x.tel).length} amiga${amigasDe(x.tel).length>1?"s":""}` : ""}</div>
+      ${(() => { const sus = bonos.filter(b => !b.anulado && mismoTel(b.tel, x.tel)).sort((a,b) => (b.creado||"").localeCompare(a.creado||""));
+        return sus.length ? `<div style="margin-bottom:10px">${sus.map(b => { const i = infoBono(b.id);
+          return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #eef3f1">
+            <div style="flex:1;font-size:13.5px"><b>🎟️ ${esc(b.titulo)}</b><div class="muted" style="font-size:12.5px">Lleva ${i.usadas} de ${i.total}${i.quedan > 0 ? ` · le quedan ${i.quedan}` : " · terminado"}${b.precio != null ? ` · ${dinero(b.precio)}` : ""}${b.cobrado ? "" : " · sin cobrar"}</div></div>
+            <button class="btn-sm gris" onclick="abrirFormBono('${b.id}')">Editar</button></div>`; }).join("")}</div>` : ""; })()}
       <div class="acciones">
         <button class="btn-sm" onclick="sumarResena('${k}')">+${FIDELIDAD.resena} reseña Google</button>
         <button class="btn-sm" onclick="canjear('${k}')">Canjear premio</button>
