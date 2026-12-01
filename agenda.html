@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=63">
+<link rel="stylesheet" href="estilos.css?v=64">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,8 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=63"></script>
-<script src="nube.js?v=63"></script>
+<script src="comun.js?v=64"></script>
+<script src="nube.js?v=64"></script>
+<script src="juego.js?v=64"></script>
+<script src="vuelo.js?v=64"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -245,6 +247,16 @@ function vDia(){
       ${delDia.length ? delDia.map(c => tarjetaCita(c, accionesSalon(c), true)).join("") : `<div class="card muted" style="text-align:center">Sin citas este día.</div>`}
       <p class="muted" style="font-size:12px">* Solo suma los servicios con precio fijo.</p>`}
       <button class="btn sec2" style="margin-top:6px" onclick="nueva={servicio:SERVICIOS[0].id,fecha:diaSel};ir('nueva')">+ Añadir cita este día</button>
+    </div>
+    <div class="sec" style="padding-top:0"><h3>🎮 Un descanso</h3>
+      <button class="card card-juego" onclick="Juego.abrir()">
+        <span style="font-size:34px">🎮</span>
+        <span style="flex:1"><b>¡Ratita Láser!</b><div class="muted" style="font-size:13px">Un nivel por cada tratamiento</div></span>
+        <span style="font-size:20px">›</span></button>
+      <button class="card card-juego vuelo" style="margin-top:10px" onclick="Vuelo.abrir()">
+        <span style="font-size:34px">💨</span>
+        <span style="flex:1"><b>¡Ratita al vuelo!</b><div class="muted" style="font-size:13px">Toca para volar entre esmaltes y brochas</div></span>
+        <span style="font-size:20px">›</span></button>
     </div>`;
 }
 
