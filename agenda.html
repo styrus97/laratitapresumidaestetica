@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=66">
+<link rel="stylesheet" href="estilos.css?v=67">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,10 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=66"></script>
-<script src="nube.js?v=66"></script>
-<script src="juego.js?v=66"></script>
-<script src="vuelo.js?v=66"></script>
+<script src="comun.js?v=67"></script>
+<script src="nube.js?v=67"></script>
+<script src="juego.js?v=67"></script>
+<script src="vuelo.js?v=67"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -218,15 +218,22 @@ function pedirResena(id){
 
 /* ---------- Día ---------- */
 function vDia(){
-  const dias = [];
-  for (let i = -7; i < Math.max(SALON.diasAdelante, CLUB.diasAdelante); i++){ const d = new Date(); d.setDate(d.getDate()+i); dias.push(d); }
+  // Tira con los días del mes que se está viendo; con ‹ › se cambia de mes (también meses pasados)
+  const mes = mesDe(diaSel), dias = diasDelMes(mes, "0000-01-01", "9999-12-31");
+  const irMes = n => { const m = mesSumar(mes, n); return m === mesDe(hoyClave()) ? hoyClave() : m + "-01"; };
   const delDia = citas.filter(c => c.fecha === diaSel).sort(porFecha);
   const activas = delDia.filter(c => c.estado !== "cancelada" && c.estado !== "pago");
   const ingreso = activas.reduce((t,c) => t + (precioCita(c) || 0), 0);
   const libres = horasDisponibles(diaSel, SALON.intervalo, -9999).filter(h => h.libre).length * SALON.intervalo;
   const cerrado = !SALON.horario[deClave(diaSel).getDay()];
   return `${cabecera()}
-    <div class="dias" id="tira" style="padding:14px 20px 12px;margin:0">${dias.map(d => { const k = claveFecha(d);
+    <div class="mes-nav" style="padding:14px 20px 0;margin:0">
+      <button class="btn-sm" onclick="diaSel='${irMes(-1)}';render()" aria-label="Mes anterior">‹</button>
+      <b class="cap">${nombreMes(mes)}</b>
+      ${diaSel !== hoyClave() ? `<button class="btn-sm gris" style="min-width:0;font-size:13px;padding:6px 10px" onclick="diaSel=hoyClave();render()">Hoy</button>` : ""}
+      <button class="btn-sm" onclick="diaSel='${irMes(1)}';render()" aria-label="Mes siguiente">›</button>
+    </div>
+    <div class="dias" id="tira" style="padding:10px 20px 12px;margin:0">${dias.map(d => { const k = claveFecha(d);
       const n = citas.filter(c => c.fecha===k && c.estado!=="cancelada" && c.estado!=="pago").length;
       return `<button class="dia ${k===diaSel?"on":""}" data-k="${k}" onclick="diaSel='${k}';render()">
         <div class="ds">${k===hoyClave() ? "hoy" : diaCorto(d)}</div><div class="dn">${d.getDate()}</div>

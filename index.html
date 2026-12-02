@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=66">
+<link rel="stylesheet" href="estilos.css?v=67">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=66"></script>
-<script src="nube.js?v=66"></script>
-<script src="juego.js?v=66"></script>
-<script src="vuelo.js?v=66"></script>
+<script src="comun.js?v=67"></script>
+<script src="nube.js?v=67"></script>
+<script src="juego.js?v=67"></script>
+<script src="vuelo.js?v=67"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -349,12 +349,16 @@ function vReservar(){
 
   if (r.paso === 2){
     const s = serv(r.servicio);
-    const dias = [];
-    for (let i = 0; i < diasReserva(r.tel || perfil.tel); i++){   // socias del Club: más días
-      const d = new Date(); d.setDate(d.getDate()+i);
-      const k = claveFecha(d);
-      dias.push({k, d, hay: horasDisponibles(k, durReserva(r), 30, null, compReserva(r), idsReserva(r)).some(h => h.libre)});
-    }
+    // Calendario por meses: se puede reservar en cualquier mes hasta el límite (2 años)
+    const hoy = hoyClave(), limite = (() => { const d = new Date(); d.setDate(d.getDate() + diasReserva(r.tel || perfil.tel) - 1); return claveFecha(d); })();
+    const mesHoy = mesDe(hoy), mesMax = mesDe(limite);
+    const diasMes = m => diasDelMes(m, hoy, limite).map(d => { const k = claveFecha(d);
+      return {k, d, hay: horasDisponibles(k, durReserva(r), 30, null, compReserva(r), idsReserva(r)).some(h => h.libre)}; });
+    if (!r.mes) r.mes = r.fecha ? mesDe(r.fecha) : mesHoy;
+    r.mes = r.mes < mesHoy ? mesHoy : r.mes > mesMax ? mesMax : r.mes;
+    let dias = diasMes(r.mes);
+    // La primera vez, si este mes ya no queda hueco, pasa al siguiente
+    if (!r.mesElegido){ let n = 0; while (!dias.some(x => x.hay) && r.mes < mesMax && n++ < 3){ r.mes = mesSumar(r.mes, 1); dias = diasMes(r.mes); } }
     if (!r.fecha || !dias.find(x => x.k === r.fecha && x.hay)) r.fecha = (dias.find(x => x.hay) || {}).k;
     const horas = r.fecha ? horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r), idsReserva(r)) : [];
     const hayExtras = (r.extras || []).length > 0;
@@ -371,6 +375,12 @@ function vReservar(){
       ${hayExtras ? "" : ofertaBono(r, s)}
       ${avisoBonoServicio(r, s)}
       <h3 style="margin-top:8px">Fecha</h3>
+      <div class="mes-nav">
+        <button class="btn-sm" ${r.mes > mesHoy ? "" : "disabled"} onclick="reserva.mes=mesSumar(reserva.mes,-1);reserva.mesElegido=true;reserva.fecha=null;reserva.hora=null;render()" aria-label="Mes anterior">‹</button>
+        <b class="cap">${nombreMes(r.mes)}</b>
+        <button class="btn-sm" ${r.mes < mesMax ? "" : "disabled"} onclick="reserva.mes=mesSumar(reserva.mes,1);reserva.mesElegido=true;reserva.fecha=null;reserva.hora=null;render()" aria-label="Mes siguiente">›</button>
+      </div>
+      ${dias.some(x => x.hay) ? "" : `<p class="muted" style="margin:0 0 8px">No quedan huecos en ${nombreMes(r.mes).split(" ")[0]}. Prueba con el mes siguiente.</p>`}
       <div class="dias">${dias.map(x => `<button class="dia ${x.k===r.fecha?"on":""}" ${x.hay?"":"disabled"} onclick="reserva.fecha='${x.k}';reserva.hora=null;render()">
           <div class="ds">${diaCorto(x.d)}</div><div class="dn">${x.d.getDate()}</div><div class="dm">${mesCorto(x.d)}</div></button>`).join("")}</div>
       <h3>Hora</h3>

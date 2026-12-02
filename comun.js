@@ -24,7 +24,7 @@ const SALON = {
     6: null,                                  // sábado: cerrado
   },
   intervalo: 15,                 // minutos entre horarios disponibles
-  diasAdelante: 30               // cuántos días se pueden reservar por adelantado
+  diasAdelante: 730              // cuántos días se pueden reservar por adelantado (2 años)
 };
 // Zonas del láser: la clienta elige cuál al pedir cita y a Rocío le llega en la cita
 const ZONAS_LASER = {
@@ -462,10 +462,10 @@ const CLUB = {
   nombre: "Club Ratita",
   precio: 25,          // € al mes, por Bizum
   dto: 10,             // % de descuento en los servicios (no se suma a promociones ni bonos)
-  diasAdelante: 60,    // las socias pueden reservar con más antelación que el resto
+  diasAdelante: 730,   // igual que el resto: ya todas pueden reservar con 2 años de antelación
   dtoCumple: 30,       // % de descuento en UNA sesión por su cumpleaños
   diasCumple: 7,       // ... válido desde el día de su cumpleaños y los 7 días siguientes
-  ventajas: ["10 % de descuento en todos los servicios", "Reserva con hasta 60 días de antelación", "Puntos dobles en cada visita", "30 % de descuento en una sesión por tu cumpleaños 🎂"],
+  ventajas: ["10 % de descuento en todos los servicios", "Puntos dobles en cada visita", "30 % de descuento en una sesión por tu cumpleaños 🎂"],
 };
 // Las ventajas solo funcionan si la cuota del mes está pagada.
 /* ===================================================================== */
@@ -512,7 +512,21 @@ const claveFecha = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDa
 const deClave = k => { const [y,m,d] = k.split("-").map(Number); return new Date(y, m-1, d); };
 const aMin = h => { const [a,b] = h.split(":").map(Number); return a*60+b; };
 const aHora = m => `${pad(Math.floor(m/60))}:${pad(m%60)}`;
-const fechaLarga = k => deClave(k).toLocaleDateString("es-ES", {weekday:"long", day:"numeric", month:"long"});
+// Fecha larga; si no es de este año, lleva el año detrás ("lunes, 3 de marzo de 2027")
+const fechaLarga = k => { const d = deClave(k);
+  return d.toLocaleDateString("es-ES", d.getFullYear() === new Date().getFullYear() ? {weekday:"long", day:"numeric", month:"long"} : {weekday:"long", day:"numeric", month:"long", year:"numeric"}); };
+// Calendario por meses: "2027-03" ↔ fechas
+const mesDe = k => k.slice(0, 7);
+const mesSumar = (m, n) => { const [y, mm] = m.split("-").map(Number); const d = new Date(y, mm - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth()+1)}`; };
+const nombreMes = m => { const [y, mm] = m.split("-").map(Number); return new Date(y, mm - 1, 1).toLocaleDateString("es-ES", {month:"long", year:"numeric"}); };
+// Días de un mes entre dos fechas límite (claves "AAAA-MM-DD", incluidas)
+function diasDelMes(m, desde, hasta){
+  const [y, mm] = m.split("-").map(Number), out = [];
+  for (let d = new Date(y, mm - 1, 1); d.getMonth() === mm - 1; d.setDate(d.getDate() + 1)){
+    const k = claveFecha(d); if (k >= desde && k <= hasta) out.push(new Date(d));
+  }
+  return out;
+}
 const diaCorto = d => d.toLocaleDateString("es-ES",{weekday:"short"}).replace(".","");
 const mesCorto = d => d.toLocaleDateString("es-ES",{month:"short"}).replace(".","");
 const dinero = n => n == null ? "Consultar" : n.toLocaleString("es-ES", n % 1 ? {minimumFractionDigits:2, maximumFractionDigits:2} : {}) + " €";
