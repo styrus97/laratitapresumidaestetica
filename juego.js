@@ -82,9 +82,21 @@ const Juego = (() => {
     cv = contenedor.querySelector("#j-cv"); ctx = cv.getContext("2d");
     contenedor.querySelector(".juego-x").onclick = () => estado && estado.jugando ? pausa() : cerrar();
     medir(); window.addEventListener("resize", medir);
-    const mover = x => { if (estado && estado.jugando) estado.x = Math.max(w*0.08, Math.min(w*0.92, x)); };
-    cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); mover(e.offsetX); });
-    cv.addEventListener("pointermove", e => { if (e.pressure > 0 || e.pointerType === "mouse") mover(e.offsetX); });
+    // Se mueve arrastrando el dedo: la ratita se desplaza lo mismo que el dedo (no salta adonde tocas)
+    let arrastre = null;
+    cv.addEventListener("pointerdown", e => {
+      if (!estado || !estado.jugando) return;
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      arrastre = {id: e.pointerId, x0: e.clientX, rata0: estado.x};
+    });
+    cv.addEventListener("pointermove", e => {
+      if (!estado || !estado.jugando) return;
+      if (e.pointerType === "mouse" && !arrastre){ estado.x = limitar(e.offsetX); return; }
+      if (!arrastre || arrastre.id !== e.pointerId) return;
+      estado.x = limitar(arrastre.rata0 + (e.clientX - arrastre.x0) * 1.15);
+    });
+    const soltar = e => { if (arrastre && arrastre.id === e.pointerId) arrastre = null; };
+    cv.addEventListener("pointerup", soltar); cv.addEventListener("pointercancel", soltar);
     window.addEventListener("keydown", teclas); window.addEventListener("keyup", teclas);
     document.addEventListener("visibilitychange", pausaSiOculta);
     const n = NIVELES.find(x => x.id === idNivel);
@@ -94,7 +106,15 @@ const Juego = (() => {
     dpr = window.devicePixelRatio || 1;
     const r = cv.getBoundingClientRect(); w = r.width; h = r.height;
     cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (estado) estado.x = Math.min(estado.x, w*0.92); else dibujarFondo();
+    if (estado) estado.x = limitar(estado.x); else dibujarFondo();
+  }
+  // Tamaños de la ratita y de los objetos, y hasta dónde puede ir la ratita:
+  // lo justo para que la punta de la pistola llegue a los objetos pegados a cada pared
+  const tamRata = () => Math.max(64, Math.min(88, w / 5));
+  const tamCosa = () => Math.max(34, Math.min(46, w / 9));
+  function limitar(x){
+    const rw = tamRata(), tam = tamCosa();
+    return Math.max(tam * 0.4 - rw * 0.36, Math.min(w - tam * 0.4 - rw * 0.36, x));
   }
   function teclas(e){
     if (!estado) return;
@@ -127,7 +147,7 @@ const Juego = (() => {
       <p>${n.intro}</p>
       <div class="juego-leyenda"><b class="ley-tit">🔫 Dispara</b>${n.malos.map(m => `<span class="malo">${m.e} +${m.pts}</span>`).join("")}</div>
       <div class="juego-leyenda"><b class="ley-tit">🐭 Atrapa</b>${n.buenos.map(b => `<span>${b.e} +${b.pts}</span>`).join("")}</div>
-      <p style="font-size:13px" class="muted">La pistola dispara sola: mueve la ratita con el dedo. No dejes que lo malo llegue al suelo y no dispares a lo bueno.</p>
+      <p style="font-size:13px" class="muted">La pistola dispara sola: arrastra el dedo a los lados (en cualquier parte de la pantalla) para mover la ratita. No dejes que lo malo llegue al suelo y no dispares a lo bueno.</p>
       <p style="font-size:13px"><b>🚀 Cada ${FASE_SEG} segundos sube la fase:</b> todo va más rápido, hay más cosas malas… ¡y los puntos valen más!</p>
       <p>Consigue <b>${n.meta} puntos</b> para completar el tratamiento.</p>
       ${rec ? `<p class="muted">Tu récord: <b>${rec}</b> · ${pintaEstrellas(estrellas(rec, n.meta))}</p>` : ""}
@@ -195,12 +215,12 @@ const Juego = (() => {
       s.fase = faseAhora; s.aviso = 2.2; vibrar([60, 60, 60]); actualizarMarcador();
     }
     const D = dificultad(s.fase);
-    const tam = Math.max(34, Math.min(46, w / 9));
+    const tam = tamCosa();
     // Velocidad: la de la fase + un pequeño aumento continuo dentro de la fase
     const velBase = h * 0.16 * D.vel * (1 + (s.t % FASE_SEG) / FASE_SEG * 0.08);
-    if (s.izq) s.x = Math.max(w*0.08, s.x - w * 1.1 * dt);
-    if (s.der) s.x = Math.min(w*0.92, s.x + w * 1.1 * dt);
-    const rw = Math.max(64, Math.min(88, w / 5)), ry = h - rw * 0.95;
+    if (s.izq) s.x = limitar(s.x - w * 1.1 * dt);
+    if (s.der) s.x = limitar(s.x + w * 1.1 * dt);
+    const rw = tamRata(), ry = h - rw * 0.95;
     const bocaX = s.x + rw * 0.36, bocaY = ry + rw * 0.02;      // punta de la pistola
 
     // Aparecer cosas
@@ -267,8 +287,6 @@ const Juego = (() => {
     });
     // Ratita con su pistola
     ctx.fillStyle = "rgba(31,42,39,.10)"; ctx.beginPath(); ctx.ellipse(s.x, h - 10, rw * 0.4, 7, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.beginPath(); ctx.arc(s.x, ry + rw * 0.38, rw * 0.56, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = s.meta ? "rgba(224,164,58,.85)" : "rgba(47,125,104,.35)"; ctx.lineWidth = s.meta ? 3 : 2; ctx.stroke();
     ctx.save();
     if (s.golpe > 0 && Math.floor(s.golpe * 20) % 2) ctx.globalAlpha = 0.35;
     if (raton.complete && raton.naturalWidth) ctx.drawImage(raton, s.x - rw/2, ry - rw*0.15, rw, rw * raton.naturalHeight / raton.naturalWidth);
