@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=67">
+<link rel="stylesheet" href="estilos.css?v=68">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,10 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=67"></script>
-<script src="nube.js?v=67"></script>
-<script src="juego.js?v=67"></script>
-<script src="vuelo.js?v=67"></script>
+<script src="comun.js?v=68"></script>
+<script src="nube.js?v=68"></script>
+<script src="juego.js?v=68"></script>
+<script src="vuelo.js?v=68"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -166,9 +166,19 @@ function accionesSalon(c){
       <button class="btn-sm gris" onclick="cancelarCita('${c.id}')">Cancelar</button>`;
   // Primera sesión completada: botón para pedir la reseña en Google (una sola vez por clienta)
   if (esPrimeraSesion(c) && !c.resenaPedida) b += `<button class="btn-sm resena" onclick="pedirResena('${c.id}')">⭐ Pedir reseña</button>`;
+  // Sesión de bono ya hecha: recordarle por WhatsApp cuántas le quedan
+  if (c.estado === "completada" && c.bono && bonos.some(x => x.id === c.bono)) b += `<button class="btn-sm resena" onclick="avisarSesiones('${c.id}')">🎟️ ${c.sesionesAvisadas ? "Volver a avisar" : "Avisar"} de las sesiones que le quedan</button>`;
   b += `<a class="btn-sm wa" target="_blank" href="${wa}">WhatsApp</a>
         <a class="btn-sm gris" href="tel:${esc(c.tel.replace(/[^\d+]/g,""))}">Llamar</a>`;
   return b;
+}
+function avisarSesiones(id){
+  const c = citas.find(x => x.id === id), b = infoBono(c.bono), q = b.quedan, nom = c.nombre.split(" ")[0];
+  const txt = q > 0
+    ? `¡Hola ${nom}! Gracias por venir 💚 De tu ${b.bono.titulo} ya llevas ${b.usadas} de ${b.total} sesiones: ${q === 1 ? "te queda 1" : `te quedan ${q}`}.${b.reservadas ? "" : " Puedes reservar la siguiente desde la app cuando quieras."}${b.bono.caduca ? ` Recuerda que es válido hasta el ${fechaLarga(b.bono.caduca).replace(/^\S+\s/,"")}.` : ""} 🐭🌿`
+    : `¡Hola ${nom}! Gracias por venir 💚 Con esta has terminado las ${b.total} sesiones de tu ${b.bono.titulo}. Si quieres seguir, ¡pregúntame por otro bono! 🐭🌿`;
+  window.open(`https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(txt)}`, "_blank");
+  c.sesionesAvisadas = true; guardarCitas(); render();
 }
 // Promociones: la cita solo ocupa la hora cuando se confirma el pago
 function pagoRecibido(id){

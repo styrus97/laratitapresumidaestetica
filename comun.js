@@ -24,7 +24,7 @@ const SALON = {
     6: null,                                  // sábado: cerrado
   },
   intervalo: 15,                 // minutos entre horarios disponibles
-  diasAdelante: 730              // cuántos días se pueden reservar por adelantado (2 años)
+  diasAdelante: 365              // cuántos días se pueden reservar por adelantado (1 año)
 };
 // Zonas del láser: la clienta elige cuál al pedir cita y a Rocío le llega en la cita
 const ZONAS_LASER = {
@@ -462,7 +462,7 @@ const CLUB = {
   nombre: "Club Ratita",
   precio: 25,          // € al mes, por Bizum
   dto: 10,             // % de descuento en los servicios (no se suma a promociones ni bonos)
-  diasAdelante: 730,   // igual que el resto: ya todas pueden reservar con 2 años de antelación
+  diasAdelante: 365,   // igual que el resto: ya todas pueden reservar con 1 año de antelación
   dtoCumple: 30,       // % de descuento en UNA sesión por su cumpleaños
   diasCumple: 7,       // ... válido desde el día de su cumpleaños y los 7 días siguientes
   ventajas: ["10 % de descuento en todos los servicios", "Puntos dobles en cada visita", "30 % de descuento en una sesión por tu cumpleaños 🎂"],

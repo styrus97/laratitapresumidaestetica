@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=67">
+<link rel="stylesheet" href="estilos.css?v=68">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=67"></script>
-<script src="nube.js?v=67"></script>
-<script src="juego.js?v=67"></script>
-<script src="vuelo.js?v=67"></script>
+<script src="comun.js?v=68"></script>
+<script src="nube.js?v=68"></script>
+<script src="juego.js?v=68"></script>
+<script src="vuelo.js?v=68"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -96,6 +96,8 @@ function vInicio(){
     <p>${perfil.nombre ? `¡Hola, ${esc(perfil.nombre.split(" ")[0])}!` : "¡Hola, presumid@!"}<span class="frase">${esc(fraseHoy)}</span></p>
     <button class="cta" onclick="ir('reservar')">Pedir cita</button>
   </header>
+
+  ${avisoBonos()}
 
   ${prox ? `<div class="sec"><h3>Tu próxima cita</h3>${tarjetaCita(prox, accionesClienta(prox))}</div>` : ""}
 
@@ -581,6 +583,39 @@ function avisoResena(){
 }
 // No se vuelve a mostrar nunca más (ni después de otras sesiones)
 function cerrarResena(){ perfil = {...perfil, resenaVista: true}; store.set("perfil", perfil); render(); }
+
+// Recordatorio de bono: cada vez que gasta una sesión, le avisa en Inicio de cuántas le quedan.
+// perfil.bonosVistos guarda, por bono, cuántas sesiones usadas ya se le han avisado.
+function bonosConAviso(){
+  if (!perfil.tel) return [];
+  const vistos = perfil.bonosVistos || {}, hace30 = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return claveFecha(d); })();
+  return bonos.filter(b => mismoTel(b.tel, perfil.tel) && !b.anulado).map(b => infoBono(b.id)).filter(b => {
+    let visto = vistos[b.bono.id];
+    if (visto == null){   // bono que aún no conocía este móvil: solo avisa si la última sesión fue hace poco
+      const ult = b.ses.filter(c => c.estado === "completada").pop();
+      visto = ult && ult.fecha >= hace30 ? b.usadas - 1 : b.usadas;
+    }
+    return b.usadas > visto;
+  });
+}
+function avisoBonos(){
+  return bonosConAviso().map(b => { const id = b.bono.id, q = b.quedan;
+    return `<div class="sec" style="padding-bottom:0"><div class="card aviso-resena aviso-bono">
+      <button class="cerrar-aviso" onclick="bonoVisto('${id}')" aria-label="Cerrar">×</button>
+      <b>🎟️ ${q > 0 ? "¡Una sesión menos!" : "¡Has terminado tu bono! 🎉"}</b>
+      <p style="margin:4px 0 6px;font-size:14px">${esc(b.bono.titulo)}: llevas <b>${b.usadas} de ${b.total}</b> sesiones.</p>
+      ${puntosBono(b)}
+      <p class="muted" style="margin:6px 0 10px;font-size:13.5px">${q > 0 ? `${q === 1 ? "Te queda <b>1 sesión</b>" : `Te quedan <b>${q} sesiones</b>`}${b.reservadas ? ` (${b.reservadas} ya reservada${b.reservadas > 1 ? "s" : ""})` : ""}.${b.bono.caduca ? ` Recuerda que es válido hasta el ${fechaLarga(b.bono.caduca).replace(/^\S+\s/,"")}.` : ""}`
+        : `Gracias por confiar en mí 💚 Si quieres seguir, pídeme otro bono cuando vengas.`}</p>
+      <div class="acciones" style="margin:0">
+        ${b.porReservar > 0 ? `<button class="btn-sm" onclick="bonoVisto('${id}', true)">Reservar la siguiente</button>` : ""}
+        <button class="btn-sm gris" onclick="bonoVisto('${id}')">Entendido</button></div></div></div>`; }).join("");
+}
+function bonoVisto(id, reservar){
+  perfil = {...perfil, bonosVistos: {...(perfil.bonosVistos || {}), [id]: infoBono(id).usadas}}; store.set("perfil", perfil);
+  if (reservar) return reservarSesion(id);
+  render();
+}
 
 /* ---------- Mis citas ---------- */
 function accionesClienta(c){

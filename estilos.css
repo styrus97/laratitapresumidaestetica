@@ -229,6 +229,7 @@ input,textarea,select{font:inherit;color:inherit}
 .resumen .fila.hoy{font-weight:700;color:var(--rosa-osc)}
 .btn-sm.resena{background:#fdf1d6;color:#8a5a00}
 .aviso-resena{position:relative;border:1.5px solid #f0d9a8;background:linear-gradient(135deg,#fffaf0,var(--blanco));padding-right:40px}
+.aviso-bono{border-color:var(--rosa-claro);background:linear-gradient(135deg,#fff5fa,var(--blanco))}
 .cerrar-aviso{position:absolute;top:8px;right:10px;width:28px;height:28px;border-radius:50%;color:var(--gris);font-size:20px;line-height:28px}
 .hero .frase{display:block;font-family:"Cormorant Garamond",serif;font-style:italic;font-size:21px;font-weight:600;line-height:1.25;color:var(--ciruela);margin-top:4px;animation:aparecer .8s ease}
 @keyframes aparecer{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
