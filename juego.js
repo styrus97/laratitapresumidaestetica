@@ -337,12 +337,30 @@ const Juego = (() => {
       estado.chispas.push({particula:true, x, y, vx:Math.cos(a) * v, vy:Math.sin(a) * v, vida:0.45, max:0.45, color: i % 2 ? "#ff5caa" : "#2f7d68"}); }
   }
   function vibrar(ms){ try { navigator.vibrate && navigator.vibrate(ms); } catch(e){} }
+  // Un fondo distinto en cada fase (arriba, abajo, color de los círculos); después de la última vuelve a empezar
+  const FONDOS = [
+    ["#f4fdf9", "#cffae9", "#2f7d68"],   // 1 menta
+    ["#fff5fa", "#ffd6ea", "#d14d8f"],   // 2 rosa
+    ["#f7f3ff", "#ddd0fb", "#6f4fc2"],   // 3 lavanda
+    ["#fff8f0", "#ffdcbf", "#d0713a"],   // 4 melocotón
+    ["#f2f9ff", "#c9e5fb", "#2f6fa8"],   // 5 cielo
+    ["#fffbea", "#fbe6a2", "#b8860b"],   // 6 dorado
+    ["#fdf2f0", "#f3c4cf", "#8a3f6a"],   // 7 atardecer
+  ];
+  const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mezcla = (a, b, t) => { const x = hex(a), y = hex(b); return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(",")})`; };
   function dibujarFondo(){
     if (!ctx) return;
+    const s = estado, n = FONDOS.length;
+    const ahora = FONDOS[((s ? s.fase : 1) - 1) % n];
+    // Al cambiar de fase el color pasa poco a poco del fondo anterior al nuevo
+    const t = s && s.fase > 1 ? Math.min(1, (s.t - (s.fase - 1) * FASE_SEG) / 1.5) : 1;
+    const antes = s && s.fase > 1 ? FONDOS[(s.fase - 2) % n] : ahora;
     const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#f4fdf9"); g.addColorStop(1, "#cffae9");
+    g.addColorStop(0, mezcla(antes[0], ahora[0], t)); g.addColorStop(1, mezcla(antes[1], ahora[1], t));
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = "rgba(47,125,104,.04)";
+    const [r, gg, b] = hex(ahora[2]);
+    ctx.fillStyle = `rgba(${r},${gg},${b},.06)`;
     for (let i = 0; i < 6; i++){ ctx.beginPath(); ctx.arc((i * 97) % w, (i * 151) % (h * 0.8) + 30, 14 + (i % 3) * 8, 0, Math.PI * 2); ctx.fill(); }
   }
   return {abrir, NIVELES, dificultad};
