@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=69">
+<link rel="stylesheet" href="estilos.css?v=70">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,10 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=69"></script>
-<script src="nube.js?v=69"></script>
-<script src="juego.js?v=69"></script>
-<script src="vuelo.js?v=69"></script>
+<script src="comun.js?v=70"></script>
+<script src="nube.js?v=70"></script>
+<script src="juego.js?v=70"></script>
+<script src="vuelo.js?v=70"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -36,6 +36,22 @@ let abierta = conNube ? false : (() => { try { return sessionStorage.getItem("ra
 function alCambiarSesion(ok){ comprobando = false; abierta = ok; render(); }
 let vista = "dia";
 let diaSel = hoyClave();
+// Calendario de adviento: lo que le ha tocado a cada clienta cada día (llega de la nube, solo lo ve Rocío)
+let advReparto = [];
+function alRepartoAdviento(l){ advReparto = l; }
+function cajaAdviento(k){
+  const l = advReparto.filter(a => a.fecha === k).sort((a, b) => (a.t || 0) - (b.t || 0));
+  if (!l.length) return enAdviento(k) && k <= hoyClave() ? `<div class="sec" style="padding-bottom:0"><div class="card muted" style="padding:10px 14px;font-size:13.5px">🎄 Calendario de adviento: nadie ha abierto todavía el regalo de este día.</div></div>` : "";
+  const fila = a => { const p = datosPremio(a.premio) || {titulo: a.premio, oferta: ""};
+    const c = citas.find(x => x.promo && x.promo.adviento === k && x.promo.premio === a.premio && x.estado !== "cancelada");
+    return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid #eef3f1;font-size:13.5px">
+      <span><b>${esc(a.nombre || "Clienta")}</b> · ${esc(p.titulo)}${p.gratis ? " gratis" : ` <span class="muted">(${esc(p.oferta)})</span>`}</span>
+      <span class="muted" style="white-space:nowrap">${c ? (c.estado === "pago" ? "💶 pend. Bizum" : "✅ reservada") : "sin reservar"}</span></div>`; };
+  return `<div class="sec" style="padding-bottom:0"><details class="card" style="padding:12px 14px">
+    <summary style="cursor:pointer;font-weight:700">🎄 Calendario de adviento · ${l.length} regalo${l.length > 1 ? "s" : ""} abierto${l.length > 1 ? "s" : ""} (quedan ${Math.max(0, PREMIOS_ADVIENTO.length - l.length)})</summary>
+    <p class="muted" style="font-size:12.5px;margin:6px 0">Cada premio solo vale para reservar ese mismo día. Las que no lo reserven, lo pierden.</p>
+    ${l.map(fila).join("")}</details></div>`;
+}
 let nueva = null;   // {servicio, fecha, hora, nombre, tel, notas}
 
 function ir(v){ vista = v; if (v === "nueva" && !nueva) nueva = {servicio: SERVICIOS[0].id, fecha: hoyClave()}; render(); scrollTo(0,0); }
@@ -238,6 +254,7 @@ function vDia(){
   const cerrado = !SALON.horario[deClave(diaSel).getDay()];
   return `${cabecera()}
     ${diaSel === hoyClave() ? cajaPromoHoy() : ""}
+    ${cajaAdviento(diaSel)}
     <div class="mes-nav" style="padding:14px 20px 0;margin:0">
       <button class="btn-sm" onclick="diaSel='${irMes(-1)}';render()" aria-label="Mes anterior">‹</button>
       <b class="cap">${nombreMes(mes)}</b>

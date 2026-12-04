@@ -430,6 +430,77 @@ const PROMOS = [
 const promosActivas = () => { const h = hoyClave();
   return PROMOS.filter(p => (!p.desde || p.desde <= h) && (!p.hasta || p.hasta >= h)); };
 
+/* CALENDARIO DE ADVIENTO (del 5 de diciembre al 6 de enero, Día de Reyes)
+   Cada día cada clienta abre 1 regalo al azar; ese día no se repite ningún premio entre clientas (lo reparte la nube).
+   El premio solo vale para RESERVAR ese mismo día (la cita puede ser otro día). Los gratis no se pagan; el resto, Bizum por adelantado.
+   Cada premio: servicio (id) + precio fijo (precio), descuento en % (dto), euros menos (menos) o gratis.
+   sesiones: si es un bono de varias sesiones. El precio normal ("antes") sale del catálogo. */
+const ADVIENTO = {desde:"2026-12-05", hasta:"2027-01-06"};
+// Tratamientos que solo se reservan con un premio del calendario (no salen en la lista normal).
+// ⚠ PROVISIONAL: precio normal de despigmentante, labios y pedicura con semipermanente (no estaban en el catálogo)
+const SERV_ADVIENTO = [
+  {id:"adv-desp",   cat:"Facial",   ico:"facial",   nom:"Tratamiento despigmentante", dur:60, precio:45},
+  {id:"adv-labios", cat:"Facial",   ico:"facial",   nom:"Tratamiento de hidratación de labios", dur:30, precio:38},
+  {id:"adv-l3m",    cat:"Depilación láser", ico:"laser-mediana", nom:"Láser SHR · 3 zonas medianas", dur:45, precio:105,
+    zonas:[{tit:"Zona mediana 1", ops:ZONAS_LASER.mediana}, {tit:"Zona mediana 2", ops:ZONAS_LASER.mediana}, {tit:"Zona mediana 3", ops:ZONAS_LASER.mediana}]},
+  {id:"adv-piernas",cat:"Depilación láser", ico:"laser-grande",  nom:"Láser SHR · piernas completas", dur:45, precio:50},
+  {id:"adv-ingles", cat:"Depilación láser", ico:"laser-pequena", nom:"Láser SHR · ingles", dur:10, precio:15},
+  {id:"adv-facial", cat:"Depilación láser", ico:"laser-mediana", nom:"Láser SHR · facial", dur:15, precio:35},
+  {id:"adv-pest",   cat:"Pestañas", ico:"pestanas", nom:"Extensión de pestañas", dur:90, precio:38,
+    zonas:[{tit:"¿Qué tipo de pestañas?", ops:["Pelo a pelo", "Volumen"]}]},
+  {id:"adv-pedsemi",cat:"Pedicura", ico:"manicura", nom:"Pedicura con esmaltado semipermanente", dur:60, precio:25},
+];
+const PREMIOS_ADVIENTO = [
+  {id:"exo",      titulo:"Tratamiento de exosomas",               servicio:"fac-exo",    precio:29},
+  {id:"labhid",   titulo:"Tratamiento de hidratación de labios",  servicio:"adv-labios", precio:29},
+  {id:"celu95",   titulo:"Bono anticelulítico",                   servicio:"celu",       precio:95,  bonoCelu:true},
+  {id:"rf",       titulo:"Radiofrecuencia facial",                servicio:"fac-rf",     precio:25},
+  {id:"desp",     titulo:"Tratamiento despigmentante",            servicio:"adv-desp",   precio:31},
+  {id:"hial",     titulo:"Tratamiento de ácido hialurónico",      servicio:"fac-hial",   precio:35},
+  {id:"l3m",      titulo:"Depilación láser 3 zonas medianas",     servicio:"adv-l3m",    precio:50},
+  {id:"lp",       titulo:"Depilación láser zona pequeña",         servicio:"laser-p",    precio:10},
+  {id:"ce2",      titulo:"Láser cuerpo entero · 2 sesiones",      servicio:"bono-ce",    precio:90,  sesiones:2},
+  {id:"ce1",      titulo:"Láser cuerpo entero · 1 sesión",        servicio:"bono-ce",    precio:80},
+  {id:"cejas",    titulo:"Depilación de cejas",                   servicio:"cera-cejas", gratis:true},
+  {id:"ingles",   titulo:"Depilación de ingles",                  servicio:"cera-ingles",gratis:true},
+  {id:"limp25",   titulo:"Limpieza facial",                       servicio:"fac-limp",   precio:25},
+  {id:"limp0",    titulo:"Limpieza facial",                       servicio:"fac-limp",   gratis:true},
+  {id:"limp10",   titulo:"Limpieza facial",                       servicio:"fac-limp",   dto:10},
+  {id:"pedi15",   titulo:"Pedicura completa",                     servicio:"ped-comp",   menos:15},
+  {id:"pedsemi",  titulo:"Pedicura con esmaltado semipermanente", servicio:"adv-pedsemi",dto:10},
+  {id:"semi10",   titulo:"Esmaltado semipermanente",              servicio:"mani-semi",  dto:10},
+  {id:"semiref",  titulo:"Esmaltado semipermanente con refuerzo", servicio:"mani-niv",   precio:22},
+  {id:"uva",      titulo:"Bono de rayos UVA · 5 sesiones",        servicio:"solar",      dto:20, sesiones:5},
+  {id:"rayos0",   titulo:"Sesión de rayos UVA",                   servicio:"solar",      gratis:true},
+  {id:"semi0",    titulo:"Esmaltado semipermanente",              servicio:"mani-semi",  gratis:true},
+  {id:"celu80",   titulo:"Bono corporal anticelulítico",          servicio:"celu",       precio:80,  bonoCelu:true},
+  {id:"celu130",  titulo:"Bono corporal anticelulítico",          servicio:"celu",       precio:130, bonoCelu:true},
+  {id:"lab0",     titulo:"Tratamiento de labios",                 servicio:"adv-labios", gratis:true},
+  {id:"piernas0", titulo:"Depilación láser de piernas",           servicio:"adv-piernas",gratis:true},
+  {id:"lingles0", titulo:"Depilación láser de ingles",            servicio:"adv-ingles", gratis:true},
+  {id:"axilas0",  titulo:"Depilación de axilas",                  servicio:"cera-axilas",gratis:true},
+  {id:"lfacial0", titulo:"Depilación láser facial",               servicio:"adv-facial", gratis:true},
+  {id:"pest30",   titulo:"Extensión de pestañas",                 servicio:"adv-pest",   precio:30},
+  {id:"pest25",   titulo:"Extensión de pestañas",                 servicio:"adv-pest",   precio:25},
+  {id:"pest80",   titulo:"Extensión de pestañas",                 servicio:"adv-pest",   dto:80},
+  {id:"pest70",   titulo:"Extensión de pestañas",                 servicio:"adv-pest",   dto:70},
+  {id:"celu30",   titulo:"Bono anticelulítico",                   servicio:"celu",       dto:30, bonoCelu:true},
+  {id:"celu60",   titulo:"Bono anticelulítico",                   servicio:"celu",       dto:60, bonoCelu:true},
+];
+// Precio normal, precio con el premio, ahorro y textos de un premio (se calcula con los precios de hoy del catálogo)
+function datosPremio(id){
+  const p = PREMIOS_ADVIENTO.find(x => x.id === id); if (!p) return null;
+  const s = serv(p.servicio);
+  const ses = p.bonoCelu ? s.sesiones : (p.sesiones || 1);
+  const antes = Math.round(s.precio * (p.bonoCelu ? 1 : ses) * 100) / 100;
+  const precio = p.gratis ? 0 : p.precio != null ? p.precio : p.dto ? Math.round(antes * (100 - p.dto)) / 100 : Math.max(0, Math.round((antes - p.menos) * 100) / 100);
+  const dto = antes ? Math.round((1 - precio / antes) * 100) : 0;
+  const titulo = p.bonoCelu ? `${p.titulo} · ${ses} sesiones` : p.titulo;
+  const oferta = p.gratis ? "¡GRATIS!" : p.dto ? `−${p.dto} %` : p.menos ? `−${dinero(p.menos)}` : dinero(precio);
+  return {id, titulo, servicio:p.servicio, sesiones: ses > 1 ? ses : null, antes, precio, dto, ahorro: Math.round((antes - precio) * 100) / 100, oferta, gratis: !!p.gratis};
+}
+const enAdviento = k => k >= ADVIENTO.desde && k <= ADVIENTO.hasta;
+
 /* PUNTOS Y PREMIOS  ⚠ VALORES PROVISIONALES: ajústalos a tu gusto */
 const FIDELIDAD = {
   visita: 10,          // puntos por cada cita completada
@@ -539,7 +610,7 @@ const durServ = s => s.durTxt || durTxt(s.dur);   // duración que se enseña (p
 const textoZona = (s, sel) => !s.zonas || !sel ? "" : s.zonas.length === 1 ? sel[0]
   : s.zonas.map((g, i) => `${g.tit.replace(/^Zona /, "").replace(/^\w/, l => l.toUpperCase())}: ${sel[i]}`).join(" · ");
 // Servicio por id. Los bonos pueden tener un tratamiento propio que no está en la lista (id "bx-<id del bono>")
-const serv = id => SERVICIOS.find(s => s.id === id) || servBono(id);
+const serv = id => SERVICIOS.find(s => s.id === id) || SERV_ADVIENTO.find(s => s.id === id) || servBono(id);
 function servBono(id){
   const b = String(id).startsWith("bx-") && bonos.find(x => "bx-" + x.id === id);
   return b ? {id, cat:"Bonos", ico:"bono", nom:b.otro.nom, dur:b.otro.dur, precio:null}
@@ -756,7 +827,7 @@ function tarjetaCita(c, acciones, verCliente){
       <div class="t">${esc(s.nom)}${personasCita(c) > 1 ? ` <span class="muted">· 👥 ${personasCita(c)} personas</span>` : ""} ${etiquetaEstado(c)}</div>
       ${(c.extras || []).map(e => `<div class="extra-cita">➕ ${esc(serv(e.servicio).nom)}${e.zona ? ` <span class="muted">· 📍 ${esc(e.zona)}</span>` : ""}</div>`).join("")}
       <div class="muted">${c.hora} – ${aHora(aMin(c.hora)+durCita(c))}${c.extras && c.extras.length ? ` (${durTxt(durCita(c))})` : ""} · ${sesionDeBono(c) ? "incluida en el bono" : dinero(precioCita(c))}</div>
-      ${c.promo && !c.bono ? `<div class="muted" style="margin-top:2px">🏷️ ${esc(c.promo.titulo)}</div>` : ""}
+      ${c.promo && !c.bono ? `<div class="muted" style="margin-top:2px">${c.promo.adviento ? "🎄 Calendario de adviento: " : "🏷️ "}${esc(c.promo.titulo)}${c.promo.antes != null ? ` <s>${dinero(c.promo.antes)}</s> ${c.promo.precio ? dinero(c.promo.precio) : "gratis"}` : ""}</div>` : ""}
       ${c.zona ? `<div class="zona-cita">📍 ${esc(c.zona)}</div>` : ""}
       ${lineaBono(c)}
       ${c.descuento ? `<div class="muted" style="margin-top:2px">${({cumple:"🎂", club:"✨", app:"📲"})[c.motivoDto] || "🎁"} ${c.descuento} % de descuento: ${({cumple:"regalo de cumpleaños del Club", club:CLUB.nombre, app:"regalo por descargar la app"})[c.motivoDto] || "primera cita con invitación"}</div>` : ""}

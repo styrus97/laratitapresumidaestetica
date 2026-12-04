@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=69">
+<link rel="stylesheet" href="estilos.css?v=70">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,10 +23,11 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=69"></script>
-<script src="nube.js?v=69"></script>
-<script src="juego.js?v=69"></script>
-<script src="vuelo.js?v=69"></script>
+<script src="comun.js?v=70"></script>
+<script src="nube.js?v=70"></script>
+<script src="juego.js?v=70"></script>
+<script src="vuelo.js?v=70"></script>
+<script src="adviento.js?v=70"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -98,6 +99,8 @@ function vInicio(){
   </header>
 
   ${avisoBonos()}
+
+  ${tarjetaAdviento()}
 
   ${prox ? `<div class="sec"><h3>Tu próxima cita</h3>${tarjetaCita(prox, accionesClienta(prox))}</div>` : ""}
 
@@ -181,6 +184,31 @@ function bloqueInfo(s, abierto){
   </details>`;
 }
 function iniciarCon(id){ reserva = {paso:2, cat:"Todos", servicio:id}; ir("reservar"); }
+
+/* ---------- Calendario de adviento (adviento.js): tarjeta en Inicio y reservar el premio de hoy ---------- */
+function tarjetaAdviento(){
+  if (!Adviento.visible()) return "";
+  const a = Adviento.deHoy(), k = Adviento.hoy();
+  const antes = k < ADVIENTO.desde;
+  return `<div class="sec" style="padding-bottom:0"><div class="card card-adviento">
+    <button class="adv-abrir" onclick="Adviento.abrir()">
+      <span class="adv-ico">🎁</span>
+      <span style="flex:1"><b>Calendario de adviento</b><div class="muted" style="font-size:13px">${antes ? `Empieza el ${Adviento.fechaTxt(ADVIENTO.desde)}: un regalo cada día hasta Reyes 👑`
+        : a ? "Ya has abierto el regalo de hoy · ver calendario" : "¡Abre tu regalo de hoy! 🎄"}</div></span>
+      <span style="font-size:20px">›</span></button>
+    ${a ? `<div class="adv-premio"><b>${esc(Adviento.tituloPremio(a))}</b> ${Adviento.precioHTML(a)}
+      ${a.reservada ? `<div class="muted" style="font-size:13px;margin-top:4px">✅ Ya lo has reservado</div>`
+        : `<div class="muted" style="font-size:12.5px;margin-top:4px">Válido solo hoy: resérvalo antes de que acabe el día.</div>
+           <button class="btn-sm" style="margin-top:8px" onclick="iniciarPremioAdviento()">Reservar mi regalo</button>`}</div>` : ""}
+  </div></div>`;
+}
+function iniciarPremioAdviento(){
+  const a = Adviento.deHoy(); if (!a) return;
+  if (a.reservada) return toast("Ya has reservado tu regalo de hoy");
+  reserva = {paso:2, cat:"Todos", servicio:a.servicio, promo:{titulo:`${Adviento.tituloPremio(a)}${a.gratis ? "" : " · " + a.oferta}`, texto:"Regalo del calendario de adviento",
+    precio:a.precio, servicio:a.servicio, sesiones:a.sesiones || null, antes:a.antes, adviento:a.fecha, premio:a.id}};
+  ir("reservar");
+}
 function iniciarPromo(i){ const p = promosActivas()[i];
   reserva = {paso:2, cat:"Todos", servicio:p.servicio, promo:{titulo:p.titulo, texto:p.texto||"", precio:p.precio ?? null, servicio:p.servicio, sesiones:p.sesiones || null}}; ir("reservar"); }
 // Tarjeta del bono con lo que incluye y el contador de sesiones
@@ -327,7 +355,9 @@ function vReservar(){
   const D = descuentoReserva(r), dto = D ? D.dto : 0;
   const valeR = valeReserva(r);
   const precioR = r.bono ? 0 : conVale(conDescuento(r.promo && r.promo.precio != null ? r.promo.precio : (r.servicio ? sumaPrecios(idsReserva(r), personasReserva(r)) : null), dto), valeR?.vale);
-  const precioTxt = r.bono ? "Incluida en tu bono" : dto && precioR == null ? `Consultar · ${dto} % dto.` : dinero(precioR) + (dto ? ` (−${dto} %)` : "") + (valeR ? ` (vale −${dinero(valeR.vale)})` : "");
+  const precioTxt = r.bono ? "Incluida en tu bono" : r.promo && r.promo.antes != null ? `<s style="font-weight:500">${dinero(r.promo.antes)}</s> ${precioR ? dinero(precioR) : "¡Gratis!"}`
+    : dto && precioR == null ? `Consultar · ${dto} % dto.` : dinero(precioR) + (dto ? ` (−${dto} %)` : "") + (valeR ? ` (vale −${dinero(valeR.vale)})` : "");
+  const pagaPromo = r.promo && !(r.promo.adviento && !r.promo.precio);   // los regalos gratis del calendario no se pagan
   const pasos =`<div class="pasos">${[1,2,3,4].map(i => `<span class="${i<=r.paso?"on":""}"></span>`).join("")}</div>`;
   const titulos = {1:"Elige tu servicio", 2:"Elige fecha y hora", 3:"Tus datos", 4:"Confirma tu cita"};
   const atras = r.paso > 1 ? `<button class="atras" onclick="pasoAtras()" aria-label="Atrás">${ICON.back}</button>` : "";
@@ -424,8 +454,9 @@ function vReservar(){
         <div class="fila"><span>Nombre</span><b>${esc(r.nombre)}</b></div>
         <div class="fila"><span>Teléfono</span><b>${esc(r.tel)}</b></div>
         <div class="fila"><span>Email</span><b style="word-break:break-all">${esc(r.email)}</b></div>
-        ${r.promo ? `<div class="fila"><span>${r.promo.volumen ? "Bono" : "Promoción"}</span><b>${esc(r.promo.titulo)}</b></div>` : ""}
+        ${r.promo ? `<div class="fila"><span>${r.promo.volumen ? "Bono" : r.promo.adviento ? "🎄 Regalo" : "Promoción"}</span><b>${esc(r.promo.titulo)}</b></div>` : ""}
         ${r.promo?.volumen ? `<div class="fila"><span>Ahorras</span><b style="color:var(--ok)">${dinero(r.promo.ahorro)}</b></div>` : ""}
+        ${r.promo?.adviento && r.promo.antes > r.promo.precio ? `<div class="fila"><span>Ahorras</span><b style="color:var(--ok)">${dinero(Math.round((r.promo.antes - r.promo.precio) * 100) / 100)}</b></div>` : ""}
         ${r.notas ? `<div class="fila"><span>Notas</span><b>${esc(r.notas)}</b></div>` : ""}
         ${r.bono ? (() => { const b = infoBono(r.bono); return `<div class="fila"><span>Bono</span><b>${esc(b.bono.titulo)} · te quedan ${b.quedan} de ${b.total}</b></div>`; })() : ""}
         ${D ? `<div class="fila"><span>Descuento</span><b>${({cumple:"🎂", club:"✨", amiga:"🎁", app:"📲"})[D.motivo]} ${D.dto} % ${D.txt}</b></div>` : ""}
@@ -435,12 +466,13 @@ function vReservar(){
       ${prepReserva(r).length ? `<div class="card recordatorio-prep"><b>📝 Recuerda antes de venir</b>
         <ul>${prepReserva(r).map(p => `<li>${esc(p)}</li>`).join("")}</ul></div>` : ""}
       ${r.bono ? `<p class="muted" style="text-align:center">Esta sesión ya está pagada con tu bono. Se descuenta cuando vengas al salón.</p>`
+      : r.promo && !pagaPromo ? `<p class="muted" style="text-align:center">🎁 Es un regalo de tu calendario de adviento: <b style="color:var(--ciruela)">no tienes que pagar nada</b>. Tu cita queda confirmada al momento.</p>`
       : r.promo
         ? `<p class="muted" style="text-align:center">${r.promo.volumen ? "Los bonos" : "Las promociones"} se pagan <b style="color:var(--ciruela)">por adelantado por Bizum</b>. Tu cita quedará confirmada cuando reciba el pago. Hasta entonces la hora no queda reservada.</p>`
         : s.sesiones ? `<p class="muted" style="text-align:center">Es la primera sesión de tu bono de ${s.sesiones}. <b style="color:var(--ciruela)">El bono se paga entero en el salón el día de esta primera sesión.</b> Las demás ya no se pagan. Si necesitas cancelar, hazlo desde "Mis citas".</p>`
         : `<p class="muted" style="text-align:center">El pago se realiza en el salón. Si necesitas cancelar, hazlo desde "Mis citas".</p>`}
     </div>`;
-    boton = `<button class="btn" onclick="avisoPreparacion()">${r.promo ? "Solicitar cita y pagar" : "Confirmar cita"}</button>`;
+    boton = `<button class="btn" onclick="avisoPreparacion()">${pagaPromo ? "Solicitar cita y pagar" : "Confirmar cita"}</button>`;
   }
 
   if (r.paso === 5){
@@ -521,11 +553,19 @@ function confirmarReserva(){
   citas = store.get("citas", []);   // por si la agenda cambió algo mientras tanto
   const libre = horasDisponibles(r.fecha, durReserva(r), 30, null, compReserva(r), idsReserva(r)).find(h => h.hora === r.hora)?.libre;
   if (!libre){ toast("Ese horario ya no está disponible, elige otro."); r.paso = 2; r.hora = null; return render(); }
-  const c = {id:uid(), servicio:r.servicio, fecha:r.fecha, hora:r.hora, nombre:r.nombre, tel:r.tel, email:r.email||"", notas:r.notas||"", estado: r.promo ? "pago" : "confirmada", origen:"app", creada:Date.now()};
+  // Regalo del calendario de adviento: solo se puede reservar el mismo día que se abrió, y una sola vez
+  if (r.promo && r.promo.adviento){
+    const a = Adviento.deHoy();
+    if (r.promo.adviento !== Adviento.hoy() || !a || a.id !== r.promo.premio){ toast(`Este regalo solo se podía reservar el ${Adviento.fechaTxt(r.promo.adviento)}.`); reserva = null; return ir("inicio"); }
+    if (a.reservada){ toast("Ya has reservado tu regalo de hoy."); reserva = null; return ir("miscitas"); }
+  }
+  const gratis = r.promo && r.promo.adviento && !r.promo.precio;
+  const c = {id:uid(), servicio:r.servicio, fecha:r.fecha, hora:r.hora, nombre:r.nombre, tel:r.tel, email:r.email||"", notas:r.notas||"", estado: r.promo && !gratis ? "pago" : "confirmada", origen:"app", creada:Date.now()};
   if (s.zonas) c.zona = textoZona(s, r.zonaSel);   // zona del láser que se va a tratar
   if (personasReserva(r) > 1){ c.personas = personasReserva(r); if (r.acompanante) c.acompanante = r.acompanante; }
   if ((r.extras || []).length) c.extras = r.extras.map(id => { const x = serv(id); return x.zonas ? {servicio:id, zona:textoZona(x, r.zonasExtra[id])} : {servicio:id}; });
-  if (r.promo) c.promo = {titulo:r.promo.titulo, texto:r.promo.texto||"", precio:r.promo.precio, sesiones:r.promo.sesiones || null, ...(r.promo.volumen ? {volumen:true} : {})};
+  if (r.promo) c.promo = {titulo:r.promo.titulo, texto:r.promo.texto||"", precio:r.promo.precio, sesiones:r.promo.sesiones || null, ...(r.promo.volumen ? {volumen:true} : {}),
+    ...(r.promo.adviento ? {adviento:r.promo.adviento, premio:r.promo.premio, antes:r.promo.antes} : {})};
   // Si viene invitada por una amiga y es su primera cita, se apunta quién la invitó
   if (perfil.amiga && !mismoTel(perfil.amiga, r.tel) && !citas.some(x => mismoTel(x.tel, r.tel))) c.amiga = perfil.amiga;
   const D = descuentoReserva(r);
@@ -539,6 +579,7 @@ function confirmarReserva(){
     c.bono = r.bono;
   }
   citas.push(c); guardarCitas(); avisarRocio("nueva", c);
+  if (c.promo && c.promo.adviento) Adviento.usado(c.promo.adviento, c.id);
   ultimaCita = c; r.paso = 5; render(); scrollTo(0,0);
 }
 function enviarWhats(id){

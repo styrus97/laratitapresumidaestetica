@@ -193,6 +193,43 @@ const Nube = (() => {
     quitar.forEach(f => f()); quitar = []; Object.keys(fuentes).forEach(k => delete fuentes[k]);
     COLS.forEach(c => escuchar("todo-" + c, db.collection(c), c));
     escucharAjustes();
+    // Calendario de adviento: qué premio le ha tocado a cada clienta cada día (solo lo lee Rocío)
+    quitar.push(db.collection("adviento_clientas").onSnapshot(s => {
+      if (typeof alRepartoAdviento === "function"){ alRepartoAdviento(s.docs.map(d => d.data())); repintar(); }
+    }, err => console.warn("Nube: adviento", err.code || err)));
+  }
+
+  /* ---------- Calendario de adviento: abrir el regalo del día ----------
+     Cada clienta (por teléfono) saca 1 premio al día y dos clientas no pueden tener el mismo premio el mismo día.
+     adviento/{fecha}_{premio}         → premio ya repartido (solo guarda el uid anónimo, sin datos personales)
+     adviento_clientas/{fecha}_{tel9}  → el premio de esa clienta ese día (solo lo leen ella y Rocío)
+     Se crean los dos a la vez: si otra clienta coge ese premio en el mismo instante, falla y se prueba con otro.
+     Devuelve {premio} · {premio, ya:true} si ya lo había abierto · {agotado:true} · null si no hay conexión */
+  async function abrirAdviento(fecha, ids, nombre){
+    if (!activa || modo !== "clienta" || !usuario) return null;
+    let t; try { t = await asegurarPerfil(); } catch(e){ return null; }
+    if (!t) return null;
+    const mia = db.collection("adviento_clientas").doc(fecha + "_" + t);
+    const yaMio = async () => { try { const d = await mia.get(); return d.exists ? {premio: d.data().premio, ya: true} : false; } catch(e){ return e.code === "permission-denied" ? false : null; } };
+    let r = await yaMio(); if (r !== false) return r;
+    for (let intento = 0; intento < 8; intento++){
+      let cogidos;
+      try { cogidos = new Set((await db.collection("adviento").where("fecha", "==", fecha).get()).docs.map(d => d.data().premio)); }
+      catch(e){ console.warn("Nube: adviento", e.code || e); return null; }
+      const libres = ids.filter(i => !cogidos.has(i));
+      if (!libres.length) return {agotado: true};
+      const p = libres[Math.floor(Math.random() * libres.length)];
+      const lote = db.batch();
+      lote.set(db.collection("adviento").doc(fecha + "_" + p), {fecha, premio: p, uid: usuario.uid});
+      lote.set(mia, {fecha, premio: p, tel9: t, uid: usuario.uid, nombre: String(nombre || "").slice(0, 60), t: Date.now()});
+      try { await lote.commit(); return {premio: p}; }
+      catch(e){
+        console.warn("Nube: adviento", e.code || e);
+        if (e.code !== "permission-denied") return null;
+        r = await yaMio(); if (r) return r;           // lo abrió a la vez desde otro móvil
+      }
+    }
+    return null;
   }
   // La clienta acaba de poner (o cambiar) su teléfono: empezar a escuchar sus datos
   function telefonoCambiado(){ if (modo === "clienta" && tel9(perfil.tel) !== telActivo) conectarClienta(); }
@@ -239,6 +276,6 @@ const Nube = (() => {
     const s = await db.collection("perfiles").get();
     return new Set(s.docs.map(d => d.data().tel9).filter(Boolean));
   }
-  return {activa, iniciar, subir, telefonoCambiado, guardarAjustes, entrarRocio, salir, pendientesLocales, subirLocales, telefonosConApp, ROCIO,
+  return {activa, iniciar, subir, telefonoCambiado, guardarAjustes, entrarRocio, salir, pendientesLocales, subirLocales, telefonosConApp, abrirAdviento, ROCIO,
     get modo(){ return modo; }, get conectada(){ return !!modo; }};
 })();
