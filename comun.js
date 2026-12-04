@@ -437,9 +437,9 @@ const promosActivas = () => { const h = hoyClave();
    sesiones: si es un bono de varias sesiones. El precio normal ("antes") sale del catálogo. */
 const ADVIENTO = {desde:"2026-12-05", hasta:"2027-01-06"};
 // Tratamientos que solo se reservan con un premio del calendario (no salen en la lista normal).
-// ⚠ PROVISIONAL: precio normal de despigmentante, labios y pedicura con semipermanente (no estaban en el catálogo)
+// Precio normal confirmado por la usuaria (2026-12-04): despigmentante 38 €, labios 38 €, pedicura con semipermanente 25 €
 const SERV_ADVIENTO = [
-  {id:"adv-desp",   cat:"Facial",   ico:"facial",   nom:"Tratamiento despigmentante", dur:60, precio:45},
+  {id:"adv-desp",   cat:"Facial",   ico:"facial",   nom:"Tratamiento despigmentante", dur:60, precio:38},
   {id:"adv-labios", cat:"Facial",   ico:"facial",   nom:"Tratamiento de hidratación de labios", dur:30, precio:38},
   {id:"adv-l3m",    cat:"Depilación láser", ico:"laser-mediana", nom:"Láser SHR · 3 zonas medianas", dur:45, precio:105,
     zonas:[{tit:"Zona mediana 1", ops:ZONAS_LASER.mediana}, {tit:"Zona mediana 2", ops:ZONAS_LASER.mediana}, {tit:"Zona mediana 3", ops:ZONAS_LASER.mediana}]},

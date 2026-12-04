@@ -1,6 +1,6 @@
 // Service worker: permite instalar las apps y usarlas sin conexión
-const CACHE = "ratita-v70";
-const ARCHIVOS = ["./", "./index.html", "./agenda.html", "./estilos.css", "./comun.js", "./juego.js", "./vuelo.js", "./adviento.js", "./nube.js",
+const CACHE = "ratita-v73";
+const ARCHIVOS = ["./", "./index.html", "./agenda.html", "./estilos.css", "./comun.js", "./juego.js", "./vuelo.js", "./adviento.js", "./navidad.js", "./nube.js",
   "./manifest.json", "./agenda.webmanifest",
   "./img-raton.png", "./img-nombre.png", "./img-icon-192.png", "./img-icon-512.png", "./img-apple-touch-icon.png",
   "./img-icon-agenda-192.png", "./img-icon-agenda-512.png",
