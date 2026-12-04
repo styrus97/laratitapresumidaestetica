@@ -423,6 +423,9 @@ const FRASES = [
    {titulo:"2×1 en láser zona pequeña", texto:"Dos zonas pequeñas al precio de una.",
     servicio:"laser-p", precio:15, antes:30, desde:"2026-12-01", hasta:"2026-12-07"}, */
 const PROMOS = [
+  {titulo:"Exosomas a 25 € solo hoy", texto:"Tratamiento regenerador con exosomas a precio especial. ¡Solo por hoy!",
+   servicio:"fac-exo", precio:25, antes:38, desde:"2026-12-04", hasta:"2026-12-04",
+   whatsapp:"¡Hola, {nombre}! 🐭✨\n\nHoy, *viernes 4 de diciembre*, tengo una promo especial *solo por hoy*:\n\n💆‍♀️ *Tratamiento de exosomas por 25 €* (en vez de 38 €)\n\nSi te apetece, reserva tu hora desde la app o contéstame por aquí. Hoy estoy de 9:30 a 13:30 y de 16:00 a 20:00.\n\n¡Te espero! 💚\nRocío · La Ratita Presumida\n\n_Si prefieres no recibir promociones, dímelo y no te escribo más._"},
 ];
 const promosActivas = () => { const h = hoyClave();
   return PROMOS.filter(p => (!p.desde || p.desde <= h) && (!p.hasta || p.hasta >= h)); };

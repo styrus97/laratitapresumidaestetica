@@ -233,6 +233,12 @@ const Nube = (() => {
     Object.entries(p).forEach(([c, l]) => { set(c, [...get(c), ...l]); subir(c); });
     COLS.forEach(c => store.set(c + "_antes_nube", []));
   }
-  return {activa, iniciar, subir, telefonoCambiado, guardarAjustes, entrarRocio, salir, pendientesLocales, subirLocales, ROCIO,
+  // Solo Rocío: teléfonos (últimas 9 cifras) de las clientas que tienen la app (perfiles)
+  async function telefonosConApp(){
+    if (modo !== "rocio") return null;
+    const s = await db.collection("perfiles").get();
+    return new Set(s.docs.map(d => d.data().tel9).filter(Boolean));
+  }
+  return {activa, iniciar, subir, telefonoCambiado, guardarAjustes, entrarRocio, salir, pendientesLocales, subirLocales, telefonosConApp, ROCIO,
     get modo(){ return modo; }, get conectada(){ return !!modo; }};
 })();

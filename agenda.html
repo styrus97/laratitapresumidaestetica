@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=68">
+<link rel="stylesheet" href="estilos.css?v=69">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,10 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=68"></script>
-<script src="nube.js?v=68"></script>
-<script src="juego.js?v=68"></script>
-<script src="vuelo.js?v=68"></script>
+<script src="comun.js?v=69"></script>
+<script src="nube.js?v=69"></script>
+<script src="juego.js?v=69"></script>
+<script src="vuelo.js?v=69"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -237,6 +237,7 @@ function vDia(){
   const libres = horasDisponibles(diaSel, SALON.intervalo, -9999).filter(h => h.libre).length * SALON.intervalo;
   const cerrado = !SALON.horario[deClave(diaSel).getDay()];
   return `${cabecera()}
+    ${diaSel === hoyClave() ? cajaPromoHoy() : ""}
     <div class="mes-nav" style="padding:14px 20px 0;margin:0">
       <button class="btn-sm" onclick="diaSel='${irMes(-1)}';render()" aria-label="Mes anterior">‹</button>
       <b class="cap">${nombreMes(mes)}</b>
@@ -690,6 +691,64 @@ function enviarApp(tel, nombre){
   const txt = encodeURIComponent(textoApp(nombre));
   window.open(tel ? `https://wa.me/${telWhats(tel)}?text=${txt}` : `https://wa.me/?text=${txt}`, "_blank");
 }
+/* ---------- Enviar una promo por WhatsApp a las clientas que tienen la app ---------- */
+// Lo enviado se apunta en este móvil por promo; las que no quieren promos, en "sinPromos" (para no volver a escribirles)
+const clavePromo = p => "promoEnviada_" + (p.desde || "") + "_" + p.titulo;
+const t9 = t => (t || "").replace(/\D/g, "").slice(-9);
+function cajaPromoHoy(){
+  const ps = promosActivas().filter(p => p.whatsapp);
+  return ps.map(p => { const env = store.get(clavePromo(p), []).length;
+    return `<div class="sec" style="padding-bottom:0"><div class="card enviar-app" style="border:1.5px dashed var(--rosa)">
+      <b>📣 Promo: ${esc(p.titulo)}</b>
+      <p class="muted" style="margin:4px 0 10px;font-size:13px">Envíala por WhatsApp a tus clientas con la app.${env ? ` Ya la has enviado a <b>${env}</b>.` : ""}</p>
+      <button class="btn-sm wa" onclick="abrirEnvioPromo(${PROMOS.indexOf(p)})">${env ? "Seguir enviando" : "Enviar a mis clientas"}</button></div></div>`; }).join("");
+}
+let envioPromo = null;   // {i, lista, conApp}
+async function abrirEnvioPromo(i){
+  let conApp = null;
+  try { conApp = conNube ? await Nube.telefonosConApp() : null; } catch (e) { conApp = null; }
+  envioPromo = {i, conApp};
+  pintarEnvioPromo();
+}
+function pintarEnvioPromo(){
+  const p = PROMOS[envioPromo.i], enviadas = store.get(clavePromo(p), []), sin = store.get("sinPromos", []);
+  const todas = clientas().filter(x => !sin.includes(t9(x.tel))).sort((a,b) => a.nombre.localeCompare(b.nombre));
+  const lista = envioPromo.conApp ? todas.filter(x => envioPromo.conApp.has(t9(x.tel))) : todas;
+  const hechas = lista.filter(x => enviadas.includes(t9(x.tel))).length;
+  document.querySelector(".modal-bg.envio-promo")?.remove();
+  const bg = document.createElement("div"); bg.className = "modal-bg envio-promo";
+  bg.innerHTML = `<div class="modal" style="max-height:85vh;overflow:auto">
+    <h3 style="margin-bottom:4px">📣 ${esc(p.titulo)}</h3>
+    <p class="muted" style="margin:0 0 8px;font-size:13px">${envioPromo.conApp
+      ? `Clientas con la app: <b>${lista.length}</b>.`
+      : `No he podido ver quién tiene la app (¿sin conexión?): salen todas tus clientas (${lista.length}).`}
+      Pulsa <b>Enviar</b> en cada una: se abre WhatsApp con el mensaje y su nombre; dale a enviar y vuelve aquí.</p>
+    <p style="margin:0 0 10px"><b>Enviadas: ${hechas} de ${lista.length}</b></p>
+    <details style="margin-bottom:10px"><summary class="muted" style="font-size:13px">Ver el mensaje</summary>
+      <p style="white-space:pre-wrap;font-size:13px;background:var(--menta);padding:10px;border-radius:12px">${esc(p.whatsapp.replace("{nombre}", "Lucía"))}</p></details>
+    ${lista.length ? lista.map(x => { const k = t9(x.tel), ya = enviadas.includes(k);
+      return `<div class="fila-hist" style="align-items:center;gap:8px">
+        <div style="flex:1;min-width:0"><div>${ya ? "✅ " : ""}${esc(x.nombre)}</div><div class="muted" style="font-size:12px">${esc(x.tel)}</div></div>
+        <button class="btn-sm ${ya ? "gris" : "wa"}" onclick="enviarPromoA('${k}')">${ya ? "Otra vez" : "Enviar"}</button>
+        <button class="btn-sm gris" title="No quiere promociones" onclick="sinPromo('${k}')">🚫</button></div>`; }).join("")
+      : `<p class="muted">No hay clientas a las que enviarla.</p>`}
+    <p class="muted" style="font-size:12px;margin-top:10px">🚫 = la clienta no quiere promociones: no volverá a salir en estas listas.</p>
+    <div class="bts"><button class="btn sec2" data-x>Cerrar</button></div></div>`;
+  bg.addEventListener("click", e => { if (e.target === bg || e.target.hasAttribute("data-x")){ bg.remove(); envioPromo = null; render(); } });
+  document.body.appendChild(bg);
+}
+function enviarPromoA(k){
+  const p = PROMOS[envioPromo.i], x = clientas().find(c => t9(c.tel) === k);
+  const txt = p.whatsapp.replace("{nombre}", x.nombre.split(" ")[0]);
+  window.open(`https://wa.me/${telWhats(x.tel)}?text=${encodeURIComponent(txt)}`, "_blank");
+  const env = store.get(clavePromo(p), []); if (!env.includes(k)) store.set(clavePromo(p), [...env, k]);
+  pintarEnvioPromo();
+}
+function sinPromo(k){
+  const x = clientas().find(c => t9(c.tel) === k);
+  confirmar(`¿${esc(x.nombre)} no quiere promociones?`, "No volverá a salir en las listas de envío de promos.", "No enviarle más", () => {
+    store.set("sinPromos", [...new Set([...store.get("sinPromos", []), k])]); pintarEnvioPromo(); });
+}
 function copiarApp(){
   const t = enlaceApp(), ok = () => toast("¡Enlace copiado!");
   if (navigator.clipboard?.writeText) navigator.clipboard.writeText(t).then(ok).catch(() => prompt("Copia el enlace:", t));
@@ -707,6 +766,7 @@ function vClientas(){
   const publicadas = publicaciones.filter(p => !p.salon && p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
   const mias = publicaciones.filter(p => p.salon && p.estado === "aprobada").sort((a,b) => b.creada - a.creada);
   return `${cabecera()}
+  ${cajaPromoHoy()}
   ${cajaEnviarApp()}
   <div class="sec" style="padding-bottom:0"><div class="card">
     <b>✨ Tus antes y después</b>
