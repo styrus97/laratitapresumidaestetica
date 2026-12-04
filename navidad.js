@@ -6,7 +6,7 @@ const NAVIDAD = {tema: 1, hasta: "2027-01-06"};
 (() => {
   // Solo en pruebas en el ordenador: ?tema=1|2|3 para ver cada diseño
   const local = /(^|\.)localhost$|^127\.0\.0\.1$/.test(location.hostname);
-  const q = local && new URLSearchParams(location.search).get("tema");
+  const q = local ? new URLSearchParams(location.search).get("tema") : null;
   const tema = q != null && q !== "" ? +q : NAVIDAD.tema;
   const hoy = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
   if (!tema || hoy > NAVIDAD.hasta) return;
