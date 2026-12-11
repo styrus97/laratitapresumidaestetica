@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=74">
+<link rel="stylesheet" href="estilos.css?v=75">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,12 +23,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=74"></script>
-<script src="nube.js?v=74"></script>
-<script src="juego.js?v=74"></script>
-<script src="vuelo.js?v=74"></script>
-<script src="adviento.js?v=74"></script>
-<script src="navidad.js?v=74"></script>
+<script src="comun.js?v=75"></script>
+<script src="nube.js?v=75"></script>
+<script src="juego.js?v=75"></script>
+<script src="vuelo.js?v=75"></script>
+<script src="adviento.js?v=75"></script>
+<script src="navidad.js?v=75"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -163,6 +163,7 @@ function vInicio(){
       <div class="info-row">${ICON.ig}<a style="color:inherit" target="_blank" href="https://instagram.com/${SALON.instagram}">@${SALON.instagram}</a></div>
       <div class="info-row" style="margin-bottom:4px">${ICON.clock}<span>Horario</span></div>
       ${tablaHorario}
+      <p class="muted" style="font-size:13px;margin:8px 2px 0">Cerrado en festivos y los días 24, 25 y 31 de diciembre y 1 de enero.${(() => { const p = proximosCierres(); return p.length ? `<br>Próximos días cerrados: ${p.map(x => `<b>${deClave(x.k).getDate()} ${mesCorto(deClave(x.k))}</b> (${esc(x.f)})`).join(", ")}.` : ""; })()}</p>
       <a class="btn sec2" style="display:block;text-align:center;text-decoration:none;margin-top:12px" target="_blank" href="${SALON.maps}">📍 Cómo llegar</a>
     </div></div>`;
 }
@@ -253,7 +254,8 @@ function cajaBizum(c){
 }
 function avisarPago(id){
   const c = citas.find(x => x.id === id), s = serv(c.servicio);
-  const txt = `¡Hola ${SALON.nombre}! Soy ${c.nombre}. Acabo de hacer el Bizum de ${dinero(precioCita(c))} (concepto "${conceptoBizum(c)}") por ${c.promo.volumen ? "el" : "la promo"} *${c.promo.titulo}*: ${nombreCita(c)}, ${fechaLarga(c.fecha)} a las ${c.hora}. 🐭🌿`;
+  const por = c.promo ? `${c.promo.volumen ? "el" : "la promo"} *${c.promo.titulo}*` : "mi cita";
+  const txt = `¡Hola ${SALON.nombre}! Soy ${c.nombre}. Acabo de hacer el Bizum de ${dinero(precioCita(c))} (concepto "${conceptoBizum(c)}") por ${por}: ${nombreCita(c)}, ${fechaLarga(c.fecha)} a las ${c.hora}. 🐭🌿`;
   window.open(`https://wa.me/${SALON.telefono}?text=${encodeURIComponent(txt)}`, "_blank");
 }
 
@@ -470,6 +472,7 @@ function vReservar(){
       : r.promo && !pagaPromo ? `<p class="muted" style="text-align:center">🎁 Es un regalo de tu calendario de adviento: <b style="color:var(--ciruela)">no tienes que pagar nada</b>. Tu cita queda confirmada al momento.</p>`
       : r.promo
         ? `<p class="muted" style="text-align:center">${r.promo.volumen ? "Los bonos" : "Las promociones"} se pagan <b style="color:var(--ciruela)">por adelantado por Bizum</b>. Tu cita quedará confirmada cuando reciba el pago. Hasta entonces la hora no queda reservada.</p>`
+        : bizumTemporada() ? `<div class="aviso-bizum">🎄 <b>En diciembre y enero, haz el Bizum de tu cita (${precioTxt}) al momento</b> para asegurarla. Si no, tu cita podría cancelarse o dársela a otra persona.</div>`
         : s.sesiones ? `<p class="muted" style="text-align:center">Es la primera sesión de tu bono de ${s.sesiones}. <b style="color:var(--ciruela)">El bono se paga entero en el salón el día de esta primera sesión.</b> Las demás ya no se pagan. Si necesitas cancelar, hazlo desde "Mis citas".</p>`
         : `<p class="muted" style="text-align:center">El pago se realiza en el salón. Si necesitas cancelar, hazlo desde "Mis citas".</p>`}
     </div>`;
@@ -492,7 +495,10 @@ function vReservar(){
       <div class="check">${ICON.check}</div>
       <h2 style="font-size:30px">¡Cita confirmada!</h2>
       <p class="muted">Te espero el <b style="color:var(--ciruela)">${fechaLarga(c.fecha)}</b> a las <b style="color:var(--ciruela)">${c.hora}</b> para: ${esc(nombreCita(c))}.</p>
-      <div style="margin:24px 0 10px"><button class="btn verde" onclick="enviarWhats('${c.id}')">Avisar al salón por WhatsApp</button></div>
+      ${c.bizumAviso ? `<div class="aviso-bizum">🎄 <b>Haz ahora el Bizum de tu cita para asegurarla.</b> En diciembre y enero, si no llega, tu cita podría cancelarse o dársela a otra persona.</div>
+      ${cajaBizum(c)}
+      <div style="margin:18px 0 10px"><button class="btn verde" onclick="avisarPago('${c.id}')">Ya he pagado · Avisar por WhatsApp</button></div>`
+      : `<div style="margin:24px 0 10px"><button class="btn verde" onclick="enviarWhats('${c.id}')">Avisar al salón por WhatsApp</button></div>`}
       <button class="btn sec2" style="margin-bottom:10px" onclick="anadirCalendario('${c.id}')">🔔 Añadir recordatorio al calendario</button>
       <button class="btn sec2" style="margin-bottom:10px" onclick="reserva=null;ir('miscitas')">Ver mis citas</button>
       <button class="btn sec2" onclick="reserva=null;ir('inicio')">Volver al inicio</button>
@@ -575,6 +581,7 @@ function confirmarReserva(){
   if (V){ c.valeId = V.id; c.vale = V.vale; }
   if (r.prepAceptada) c.prepAceptada = true;
   if (s.sesiones && !r.bono && !r.promo){ c.bonoSes = s.sesiones; c.precioBono = s.precio; }   // primera sesión de un bono de tratamiento
+  if (!r.bono && !r.promo && bizumTemporada()) c.bizumAviso = true;   // diciembre y enero: se le pide el Bizum al momento
   if (r.bono){
     if (!infoBono(r.bono).porReservar){ toast("Ya tienes reservadas todas las sesiones del bono."); reserva = null; return ir("miscitas"); }
     c.bono = r.bono;
@@ -665,7 +672,9 @@ function accionesClienta(c){
     <button class="btn-sm wa" onclick="avisarPago('${c.id}')">Ya he pagado</button>
     <button class="btn-sm gris" onclick="cancelarCita('${c.id}')">Cancelar</button>`;
   if (c.estado !== "confirmada" || esPasada(c)) return "";
-  return `${c.fecha === hoyClave() ? `<button class="btn-sm" onclick="Juego.abrir('${nivelJuego(c.servicio)}')">🎮 Jugar mientras esperas</button>` : ""}
+  return `${c.bizumAviso && !c.pagada ? `<div class="aviso-bizum" style="margin-top:8px">🎄 Recuerda hacer el Bizum de esta cita para asegurarla.</div>${cajaBizum(c)}
+          <button class="btn-sm wa" onclick="avisarPago('${c.id}')">Ya he pagado</button>` : ""}
+          ${c.fecha === hoyClave() ? `<button class="btn-sm" onclick="Juego.abrir('${nivelJuego(c.servicio)}')">🎮 Jugar mientras esperas</button>` : ""}
           <button class="btn-sm" onclick="anadirCalendario('${c.id}')">Recordatorio</button>
           <button class="btn-sm gris" onclick="cancelarCita('${c.id}')">Cancelar</button>
           <button class="btn-sm wa" onclick="enviarWhats('${c.id}')">WhatsApp</button>`;

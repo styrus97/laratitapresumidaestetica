@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="img-icon-agenda-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=74">
+<link rel="stylesheet" href="estilos.css?v=75">
 </head>
 <body>
 <!-- App para la ESTETICISTA: agenda del día, próximas citas y añadir citas a mano -->
@@ -24,10 +24,10 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=74"></script>
-<script src="nube.js?v=74"></script>
-<script src="juego.js?v=74"></script>
-<script src="vuelo.js?v=74"></script>
+<script src="comun.js?v=75"></script>
+<script src="nube.js?v=75"></script>
+<script src="juego.js?v=75"></script>
+<script src="vuelo.js?v=75"></script>
 <script>
 // Con conexión: Rocío entra con su cuenta (email + contraseña de Firebase). Sin conexión: contraseña de este móvil y datos guardados.
 const conNube = Nube.activa;
@@ -36,6 +36,7 @@ let abierta = conNube ? false : (() => { try { return sessionStorage.getItem("ra
 function alCambiarSesion(ok){ comprobando = false; abierta = ok; render(); }
 let vista = "dia";
 let diaSel = hoyClave();
+reservarFestivos = true;   // Rocío puede dar cita en festivos (las clientas no)
 // Calendario de adviento: lo que le ha tocado a cada clienta cada día (llega de la nube, solo lo ve Rocío)
 let advReparto = [];
 function alRepartoAdviento(l){ advReparto = l; }
@@ -178,6 +179,7 @@ function accionesSalon(c){
   }
   if (c.estado === "pago" && !esPasada(c)) b += `<button class="btn-sm ok" onclick="pagoRecibido('${c.id}')">Pago recibido</button>
       <button class="btn-sm gris" onclick="rechazar('${c.id}')">Rechazar</button>`;
+  if (c.estado === "confirmada" && c.bizumAviso && !c.pagada) b += `<button class="btn-sm ok" onclick="bizumRecibido('${c.id}')">💶 Bizum recibido</button>`;
   if (c.estado === "confirmada") b += `<button class="btn-sm ok" onclick="marcar('${c.id}')">Completada</button>
       <button class="btn-sm gris" onclick="cancelarCita('${c.id}')">Cancelar</button>`;
   // Primera sesión completada: botón para pedir la reseña en Google (una sola vez por clienta)
@@ -195,6 +197,13 @@ function avisarSesiones(id){
     : `¡Hola ${nom}! Gracias por venir 💚 Con esta has terminado las ${b.total} sesiones de tu ${b.bono.titulo}. Si quieres seguir, ¡pregúntame por otro bono! 🐭🌿`;
   window.open(`https://wa.me/${telWhats(c.tel)}?text=${encodeURIComponent(txt)}`, "_blank");
   c.sesionesAvisadas = true; guardarCitas(); render();
+}
+// Diciembre y enero: citas normales a las que se pidió el Bizum al reservar
+function bizumRecibido(id){
+  const c = citas.find(x => x.id === id);
+  confirmar("¿Has recibido el Bizum?", `${dinero(precioCita(c))} de ${esc(c.nombre)} · concepto "${esc(conceptoBizum(c))}"`, "Sí, está pagada", () => {
+    c.pagada = true; guardarCitas(); render(); toast("Cita marcada como pagada");
+  });
 }
 // Promociones: la cita solo ocupa la hora cuando se confirma el pago
 function pagoRecibido(id){
@@ -268,6 +277,7 @@ function vDia(){
         <div class="dm">${n ? n+" cita"+(n>1?"s":"") : mesCorto(d)}</div></button>`; }).join("")}</div>
     <div class="sec" style="padding-top:4px">
       <h3 class="cap">${fechaLarga(diaSel)}</h3>
+      ${festivo(diaSel) && !cerrado ? `<div class="card" style="padding:10px 14px;background:#fff6e0;border:1px solid #f0d58a">🎉 <b>${esc(festivo(diaSel))}</b> · cerrado para las clientas: no pueden pedir cita desde la app. Tú sí puedes darla con "+ Añadir cita".</div>` : ""}
       ${socias.filter(s => !s.baja && s.cumple === diaSel.slice(5)).map(s => `<div class="card cumple-card" style="text-align:left;display:flex;align-items:center;gap:12px">
         <span class="tarta">🎂</span><div style="flex:1"><b>Cumpleaños de ${esc(s.nombre)}</b>
         <div class="muted" style="font-size:12.5px">Tiene un ${CLUB.dtoCumple} % en una sesión hasta ${CLUB.diasCumple} días después${clubActivo(s.tel) ? "" : " (si paga la cuota del mes)"}</div></div>
@@ -961,7 +971,8 @@ function vNueva(){
       <select onchange="leerNueva();if(this.value){nueva.extras=[...(nueva.extras||[]),this.value];nueva.hora=null;render()}"><option value="">➕ Añadir otro tratamiento…</option>${SERVICIOS.filter(x => x.id !== n.servicio && !(n.extras||[]).includes(x.id)).map(x => `<option value="${x.id}">${esc(x.nom)} (${durTxt(x.dur)})</option>`).join("")}</select>
       ${(n.extras||[]).length || (n.personas||1) > 1 ? `<div class="total-extra"><span>Duración total</span><b>⏱️ ${durTxt(durN)}</b></div>` : ""}</div>`}
     <div class="campo"><label for="n-fecha">Fecha</label>
-      <input id="n-fecha" type="date" min="${hoyClave()}" value="${n.fecha}" onchange="leerNueva();nueva.fecha=this.value||hoyClave();render()"></div>
+      <input id="n-fecha" type="date" min="${hoyClave()}" value="${n.fecha}" onchange="leerNueva();nueva.fecha=this.value||hoyClave();render()">
+      ${festivo(n.fecha) ? `<small class="muted" style="display:block;margin-top:4px">🎉 ${esc(festivo(n.fecha))}: las clientas no pueden reservar este día, pero tú sí.</small>` : ""}</div>
     <label class="chk fuera-horario"><input type="checkbox" id="n-fuera" ${n.fuera ? "checked" : ""} onchange="leerNueva();nueva.fuera=this.checked;nueva.hora=null;render()">
       🌙 <b>Fuera de horario</b> <span class="muted" style="font-size:13px">(cualquier día y hora, solo desde tu agenda)</span></label>
     <div class="campo"><label for="n-hora-libre">Hora</label>

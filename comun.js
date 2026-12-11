@@ -24,8 +24,25 @@ const SALON = {
     6: null,                                  // sábado: cerrado
   },
   intervalo: 15,                 // minutos entre horarios disponibles
-  diasAdelante: 365              // cuántos días se pueden reservar por adelantado (1 año)
+  diasAdelante: 365,             // cuántos días se pueden reservar por adelantado (1 año)
+  // Días cerrados para las clientas (Rocío sí puede dar cita desde su agenda).
+  // Todos los años: Nochebuena, Navidad, Nochevieja y Año Nuevo.
+  cierresAnuales: {"12-24": "Nochebuena", "12-25": "Navidad", "12-31": "Nochevieja", "01-01": "Año Nuevo"},
+  // Festivos nacionales, de Andalucía y locales de Alfacar (BOJA). ⚠ Añade los de 2028 cuando salgan (oct. 2027).
+  festivos: {
+    "2026-12-07": "Día de la Constitución (lunes)", "2026-12-08": "Inmaculada Concepción",
+    "2027-01-06": "Reyes", "2027-01-20": "Fiesta local de Alfacar", "2027-03-01": "Día de Andalucía (lunes)",
+    "2027-03-25": "Jueves Santo", "2027-03-26": "Viernes Santo", "2027-05-01": "Fiesta del Trabajo",
+    "2027-05-27": "Fiesta local de Alfacar", "2027-08-16": "La Asunción (lunes)", "2027-10-12": "Fiesta Nacional",
+    "2027-11-01": "Todos los Santos", "2027-12-06": "Día de la Constitución", "2027-12-08": "Inmaculada Concepción"
+  }
 };
+// Nombre del festivo/cierre de una fecha "AAAA-MM-DD" (o null si es un día normal)
+const festivo = k => SALON.festivos[k] || SALON.cierresAnuales[k.slice(5)] || null;
+// Diciembre y enero: al pedir cita se avisa de que hay que hacer el Bizum al momento para asegurarla
+const bizumTemporada = () => [12, 1].includes(new Date().getMonth() + 1);
+// En la agenda de Rocío los festivos se pueden reservar igualmente (agenda.html lo pone a true)
+let reservarFestivos = false;
 // Zonas del láser: la clienta elige cuál al pedir cita y a Rocío le llega en la cita
 const ZONAS_LASER = {
   pequena: ["Axilas", "Ingles", "Línea alba", "Labio superior", "Barbilla", "Patillas", "Dedos", "Perfilado de barba"],
@@ -736,7 +753,7 @@ function aplicarAjustes(){
 }
 aplicarAjustes();
 function nuevosAjustes(a){ AJUSTES = a || {}; store.set("ajustes", AJUSTES); aplicarAjustes(); }
-const conceptoBizum = c => `${c.promo && c.promo.volumen ? "Bono" : "Promo"} ${c.nombre.split(" ")[0]} ${c.fecha.slice(8)}/${c.fecha.slice(5,7)} ${c.hora}`;
+const conceptoBizum = c => `${c.promo ? (c.promo.volumen ? "Bono" : "Promo") : "Cita"} ${c.nombre.split(" ")[0]} ${c.fecha.slice(8)}/${c.fecha.slice(5,7)} ${c.hora}`;
 const ahoraMin = () => { const d = new Date(); return d.getHours()*60 + d.getMinutes(); };
 const hoyClave = () => claveFecha(new Date());
 const esPasada = c => c.fecha < hoyClave() || (c.fecha === hoyClave() && aMin(c.hora) + durCita(c) <= ahoraMin());
@@ -766,7 +783,7 @@ function confirmar(titulo, texto, okTxt, onOk){
 /* ids = tratamientos de la cita nueva: el solárium solo choca con otras sesiones de solárium (y al revés).
    margen = minutos mínimos de antelación para pedir cita hoy (las clientas: 30). */
 function horasDisponibles(fecha, dur, margen = 30, ignorar = null, compartir = null, ids = null){
-  const tramos = tramosDia(deClave(fecha).getDay());
+  const tramos = !reservarFestivos && festivo(fecha) ? [] : tramosDia(deClave(fecha).getDay());
   if (!tramos.length) return [];
   const mios = carriles(ids && ids.length ? ids : compartir ? [compartir.servicio] : ["?"]);
   // Las citas pendientes de pago no ocupan la hora
@@ -800,15 +817,24 @@ const horarioTxt = d => tramosDia(d).map(([a, b]) => `${aHora(a).replace(/^0/,""
 // "Abierto ahora · cierra a las 13:30" / "Cerrado · abre hoy a las 16:00" / "Cerrado · abre el lunes a las 9:30"
 function estadoAhora(){
   const ahora = new Date(), d = ahora.getDay(), m = ahora.getHours() * 60 + ahora.getMinutes();
-  const t = tramosDia(d).find(([a, b]) => m >= a && m < b);
+  const fHoy = festivo(hoyClave());
+  const tramosHoy = fHoy ? [] : tramosDia(d);
+  const t = tramosHoy.find(([a, b]) => m >= a && m < b);
   if (t) return {abierto:true, txt:`Abierto ahora · cierra a las ${aHora(t[1]).replace(/^0/,"")}`};
-  const luego = tramosDia(d).find(([a]) => a > m);
+  const luego = tramosHoy.find(([a]) => a > m);
   if (luego) return {abierto:false, txt:`Cerrado ahora · abre hoy a las ${aHora(luego[0]).replace(/^0/,"")}`};
-  for (let i = 1; i <= 7; i++){
-    const dd = (d + i) % 7, p = tramosDia(dd)[0];
-    if (p) return {abierto:false, txt:`Cerrado ahora · abre ${i === 1 ? "mañana" : "el " + ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][dd]} a las ${aHora(p[0]).replace(/^0/,"")}`};
+  for (let i = 1; i <= 14; i++){
+    const f = new Date(ahora); f.setDate(f.getDate() + i);
+    const dd = f.getDay(), p = festivo(claveFecha(f)) ? null : tramosDia(dd)[0];
+    if (p) return {abierto:false, txt:`Cerrado ${fHoy ? `hoy (${fHoy})` : "ahora"} · abre ${i === 1 ? "mañana" : i < 7 ? "el " + ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"][dd] : "el " + f.getDate() + "/" + (f.getMonth() + 1)} a las ${aHora(p[0]).replace(/^0/,"")}`};
   }
   return {abierto:false, txt:"Cerrado"};
+}
+// Próximos festivos/cierres (para avisar en Inicio)
+function proximosCierres(dias = 21){
+  const r = [], d = new Date();
+  for (let i = 0; i <= dias; i++){ const k = claveFecha(d); const f = festivo(k); if (f && SALON.horario[d.getDay()]) r.push({k, f}); d.setDate(d.getDate() + 1); }
+  return r;
 }
 
 /* ---------- Citas ---------- */
@@ -834,6 +860,7 @@ function tarjetaCita(c, acciones, verCliente){
       ${verCliente ? `<div style="margin-top:4px;font-size:14.5px">👤 ${esc(c.nombre)} · ${esc(c.tel)}${c.origen === "salon" ? ' <span class="muted">(añadida en el salón)</span>' : ""}</div>` : ""}
       ${verCliente && c.dobleCita ? `<div class="muted" style="margin-top:2px">🔁 Coincide con otra cita (la añadiste tú)</div>` : ""}
       ${verCliente && c.fueraHorario ? `<div class="muted" style="margin-top:2px">🌙 Cita fuera de horario</div>` : ""}
+      ${verCliente && c.bizumAviso && !c.pagada && c.estado === "confirmada" ? `<div style="margin-top:4px"><span class="pend-bizum">💶 Bizum pendiente</span></div>` : ""}
       ${verCliente && c.acompanante ? `<div class="muted" style="margin-top:2px">👥 Viene con ${esc(c.acompanante)}</div>` : ""}
       ${verCliente && c.prepAceptada ? `<div class="muted" style="margin-top:2px">✅ Ha aceptado la preparación previa</div>` : ""}
       ${c.vale ? `<div class="muted" style="margin-top:2px">🎁 Vale de ${dinero(c.vale)} canjeado con puntos</div>` : ""}
