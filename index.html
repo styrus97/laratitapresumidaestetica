@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=76">
+<link rel="stylesheet" href="estilos.css?v=77">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,12 +23,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=76"></script>
-<script src="nube.js?v=76"></script>
-<script src="juego.js?v=76"></script>
-<script src="vuelo.js?v=76"></script>
-<script src="adviento.js?v=76"></script>
-<script src="navidad.js?v=76"></script>
+<script src="comun.js?v=77"></script>
+<script src="nube.js?v=77"></script>
+<script src="juego.js?v=77"></script>
+<script src="vuelo.js?v=77"></script>
+<script src="adviento.js?v=77"></script>
+<script src="navidad.js?v=77"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -385,7 +385,7 @@ function vReservar(){
   if (r.paso === 2){
     const s = serv(r.servicio);
     // Calendario por meses: se puede reservar en cualquier mes hasta el límite (2 años)
-    const hoy = hoyClave(), limite = (() => { const d = new Date(); d.setDate(d.getDate() + diasReserva(r.tel || perfil.tel) - 1); return claveFecha(d); })();
+    const hoy = hoyClave(), limite = (() => { const d = new Date(); d.setDate(d.getDate() + diasReserva(r.tel || perfil.tel) - 1); const k = claveFecha(d); return SALON.reservarHasta && SALON.reservarHasta > k ? SALON.reservarHasta : k; })();
     const mesHoy = mesDe(hoy), mesMax = mesDe(limite);
     const diasMes = m => diasDelMes(m, hoy, limite).map(d => { const k = claveFecha(d);
       return {k, d, hay: horasDisponibles(k, durReserva(r), 30, null, compReserva(r), idsReserva(r)).some(h => h.libre)}; });

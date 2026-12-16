@@ -25,6 +25,7 @@ const SALON = {
   },
   intervalo: 15,                 // minutos entre horarios disponibles
   diasAdelante: 365,             // cuántos días se pueden reservar por adelantado (1 año)
+  reservarHasta: "2027-12-31",   // las clientas pueden reservar al menos hasta este día (todo 2027)
   // Días cerrados para las clientas (Rocío sí puede dar cita desde su agenda).
   // Todos los años: Nochebuena, Navidad, Nochevieja y Año Nuevo.
   cierresAnuales: {"12-24": "Nochebuena", "12-25": "Navidad", "12-31": "Nochevieja", "01-01": "Año Nuevo"},
