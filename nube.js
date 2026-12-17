@@ -80,7 +80,7 @@ const Nube = (() => {
   function combinar(col){
     if (col === "ocupacion"){
       ajenas = {};
-      Object.entries(fuentes.ocupacion || {}).forEach(([id, o]) => { if (o.estado !== "cancelada" && o.estado !== "pago")
+      Object.entries(fuentes.ocupacion || {}).forEach(([id, o]) => { if (o.estado !== "cancelada")
         ajenas[id] = {id, ajena:true, fecha:o.fecha, hora:o.hora, servicio:o.servicio, extras:(o.extras || []).map(s => ({servicio:s})), personas:o.personas || 1, estado:"confirmada"}; });
       col = "citas";
     }

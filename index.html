@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="img-apple-touch-icon.png?v=4">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Montserrat:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="estilos.css?v=77">
+<link rel="stylesheet" href="estilos.css?v=78">
 </head>
 <body>
 <!-- App para las CLIENTAS: inicio, pedir cita y mis citas. La agenda del salón está en agenda.html -->
@@ -23,12 +23,12 @@
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<script src="comun.js?v=77"></script>
-<script src="nube.js?v=77"></script>
-<script src="juego.js?v=77"></script>
-<script src="vuelo.js?v=77"></script>
-<script src="adviento.js?v=77"></script>
-<script src="navidad.js?v=77"></script>
+<script src="comun.js?v=78"></script>
+<script src="nube.js?v=78"></script>
+<script src="juego.js?v=78"></script>
+<script src="vuelo.js?v=78"></script>
+<script src="adviento.js?v=78"></script>
+<script src="navidad.js?v=78"></script>
 <script>
 let perfil = store.get("perfil", {nombre:"", tel:""});
 // Enlace de invitación de una amiga: ?amiga=<código>
@@ -471,7 +471,7 @@ function vReservar(){
       ${r.bono ? `<p class="muted" style="text-align:center">Esta sesión ya está pagada con tu bono. Se descuenta cuando vengas al salón.</p>`
       : r.promo && !pagaPromo ? `<p class="muted" style="text-align:center">🎁 Es un regalo de tu calendario de adviento: <b style="color:var(--ciruela)">no tienes que pagar nada</b>. Tu cita queda confirmada al momento.</p>`
       : r.promo
-        ? `<p class="muted" style="text-align:center">${r.promo.volumen ? "Los bonos" : "Las promociones"} se pagan <b style="color:var(--ciruela)">por adelantado por Bizum</b>. Tu cita quedará confirmada cuando reciba el pago. Hasta entonces la hora no queda reservada.</p>`
+        ? `<p class="muted" style="text-align:center">${r.promo.volumen ? "Los bonos" : "Las promociones"} se pagan <b style="color:var(--ciruela)">por adelantado por Bizum</b>. Te guardo la hora y tu cita quedará confirmada cuando reciba el pago.</p>`
         : bizumTemporada() ? `<div class="aviso-bizum">🎄 <b>En diciembre y enero, haz el Bizum de tu cita (${precioTxt}) al momento</b> para asegurarla. Si no, tu cita podría cancelarse o dársela a otra persona.</div>`
         : s.sesiones ? `<p class="muted" style="text-align:center">Es la primera sesión de tu bono de ${s.sesiones}. <b style="color:var(--ciruela)">El bono se paga entero en el salón el día de esta primera sesión.</b> Las demás ya no se pagan. Si necesitas cancelar, hazlo desde "Mis citas".</p>`
         : `<p class="muted" style="text-align:center">El pago se realiza en el salón. Si necesitas cancelar, hazlo desde "Mis citas".</p>`}
@@ -486,7 +486,7 @@ function vReservar(){
       <h2 style="font-size:30px">¡Ya casi está!</h2>
       <p class="muted">Para confirmar tu cita del <b style="color:var(--ciruela)">${fechaLarga(c.fecha)}</b> a las <b style="color:var(--ciruela)">${c.hora}</b> (${esc(nombreCita(c))}), haz este Bizum:</p>
       ${cajaBizum(c)}
-      <p class="muted" style="font-size:13px">Cuando lo reciba te confirmo la cita. Hasta entonces la hora no queda reservada; si se ocupa antes, te propongo otra.</p>
+      <p class="muted" style="font-size:13px">Te guardo la hora y, cuando lo reciba, te confirmo la cita. Si el pago no llega, la cita se puede cancelar.</p>
       <div style="margin:18px 0 10px"><button class="btn verde" onclick="avisarPago('${c.id}')">Ya he pagado · Avisar por WhatsApp</button></div>
       <button class="btn sec2" style="margin-bottom:10px" onclick="reserva=null;ir('miscitas')">Ver mis citas</button>
       <button class="btn sec2" onclick="reserva=null;ir('inicio')">Volver al inicio</button>

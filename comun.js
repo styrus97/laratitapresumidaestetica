@@ -25,6 +25,7 @@ const SALON = {
   },
   intervalo: 15,                 // minutos entre horarios disponibles
   diasAdelante: 365,             // cuántos días se pueden reservar por adelantado (1 año)
+  maxPersonas: 2,   // como mucho 2 personas a la vez en el salón (sumando cabina y solárium)
   reservarHasta: "2027-12-31",   // las clientas pueden reservar al menos hasta este día (todo 2027)
   // Días cerrados para las clientas (Rocío sí puede dar cita desde su agenda).
   // Todos los años: Nochebuena, Navidad, Nochevieja y Año Nuevo.
@@ -787,9 +788,13 @@ function horasDisponibles(fecha, dur, margen = 30, ignorar = null, compartir = n
   const tramos = !reservarFestivos && festivo(fecha) ? [] : tramosDia(deClave(fecha).getDay());
   if (!tramos.length) return [];
   const mios = carriles(ids && ids.length ? ids : compartir ? [compartir.servicio] : ["?"]);
-  // Las citas pendientes de pago no ocupan la hora
-  const ocupadas = citas.filter(c => c.fecha === fecha && c.estado !== "cancelada" && c.estado !== "pago" && c.id !== ignorar && compartenCarril(carrilesCita(c), mios))
+  // Las citas pendientes de pago (Bizum) también ocupan la hora: si no llega el pago, Rocío la cancela y se libera
+  const ocupadas = citas.filter(c => c.fecha === fecha && c.estado !== "cancelada" && c.id !== ignorar && compartenCarril(carrilesCita(c), mios))
                         .map(c => ({a: aMin(c.hora), b: aMin(c.hora) + durCita(c), sid: c.servicio, solo: !(c.extras && c.extras.length), pers: personasCita(c)}));
+  // Todas las citas del día (de cualquier tratamiento) para no pasar de SALON.maxPersonas a la vez
+  const todas = citas.filter(c => c.fecha === fecha && c.estado !== "cancelada" && c.id !== ignorar)
+                     .map(c => ({a: aMin(c.hora), b: aMin(c.hora) + durCita(c), pers: personasCita(c)}));
+  const nuevas = (compartir && compartir.personas) || 1, tope = SALON.maxPersonas || 2;
   const res = [];
   // Una cita tiene que caber entera dentro de un tramo (no puede empezar por la mañana y acabar por la tarde)
   tramos.forEach(([ini, fin]) => {
@@ -801,6 +806,13 @@ function horasDisponibles(fecha, dur, margen = 30, ignorar = null, compartir = n
         const cap = serv(compartir.servicio).capacidad || 1;
         const mismas = encima.every(o => o.sid === compartir.servicio && o.solo);
         choca = !(mismas && encima.reduce((t, o) => t + o.pers, 0) + (compartir.personas || 1) <= cap);
+      }
+      if (!choca){
+        // Personas en el salón en cada momento de la cita nueva (basta mirar cuando empieza cada cita que se cruza)
+        const cruzan = todas.filter(o => m < o.b && m + dur > o.a);
+        const pico = Math.max(0, ...[m, ...cruzan.map(o => o.a)].filter(t => t >= m && t < m + dur)
+          .map(t => cruzan.filter(o => o.a <= t && t < o.b).reduce((s, o) => s + o.pers, 0)));
+        choca = pico + nuevas > tope;
       }
       res.push({hora: aHora(m), libre: !pasada && !choca});
     }
